@@ -14,6 +14,8 @@ import { registerTrashRoutes } from './data/trash.js';
 import { registerAuth } from './http/auth.js';
 import { registerErrorHandlers } from './http/errors.js';
 import type { Mailer } from './mail/mailer.js';
+import { registerMediaRoutes } from './storage/routes.js';
+import type { Storage } from './storage/storage.js';
 import { loggerOptions, type LogOptions } from './http/logging.js';
 
 // Later tasks extend this with their own dependencies (storage, analyzer, ...).
@@ -23,6 +25,7 @@ export type AppDeps = {
   logger?: LogOptions;
   now?: () => Date;
   mailer: Mailer;
+  storage: Storage;
   resetMinMs?: number;
   providers: Record<ProviderName, OAuthProvider>;
 };
@@ -47,6 +50,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerPersonalityRoutes(app);
   registerActivityRoutes(app);
   registerSentimentRoutes(app);
+  registerMediaRoutes(app);
   app.get('/healthz', async () => ({ ok: true }));
   return app;
 }

@@ -1,3 +1,4 @@
+import { S3Client } from '@aws-sdk/client-s3';
 import { SESv2Client } from '@aws-sdk/client-sesv2';
 import { buildApp } from './app.js';
 import { AppleProvider } from './auth/oauth/apple.js';
@@ -6,6 +7,7 @@ import { disabledProvider } from './auth/oauth/provider.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
 import { SesMailer } from './mail/ses.js';
+import { S3Storage } from './storage/s3.js';
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
@@ -15,7 +17,7 @@ async function main(): Promise<void> {
     google: config.google ? new GoogleProvider(config.google) : disabledProvider('google'),
     apple: config.apple ? new AppleProvider(config.apple) : disabledProvider('apple'),
   };
-  const app = buildApp({ config, pool, mailer: new SesMailer(new SESv2Client({ region: config.mail.region }), config.mail.from), providers, logger: { level: config.logLevel } });
+  const app = buildApp({ config, pool, mailer: new SesMailer(new SESv2Client({ region: config.mail.region }), config.mail.from), storage: new S3Storage(config.s3.bucket, config.s3.region, new S3Client({ region: config.s3.region })), providers, logger: { level: config.logLevel } });
   app.addHook('onClose', async () => {
     await pool.end();
   });

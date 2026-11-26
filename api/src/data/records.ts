@@ -33,7 +33,7 @@ async function created(table: Table, row: Row, userId: string, req: FastifyReque
 
 // image_path / audio_path may only point inside the caller's own folder for this very snap
 // (same layout as lib/storage.ts: <userId>/<snapId>/<image|audio>.<ext>).
-function pathOk(path: string, userId: string, snapId: string, kind: 'image' | 'audio'): boolean {
+export function pathOk(path: string, userId: string, snapId: string, kind: 'image' | 'audio'): boolean {
   const prefix = `${userId}/${snapId}/`;
   return path.startsWith(prefix) && new RegExp(`^${kind}\\.[a-z0-9]+$`).test(path.slice(prefix.length));
 }

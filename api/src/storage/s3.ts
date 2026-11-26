@@ -1,0 +1,53 @@
+import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import type { Storage } from './storage.js';
+
+const DELETE_BATCH = 1000; // S3 DeleteObjects limit
+
+export class S3Storage implements Storage {
+  private readonly client: S3Client;
+
+  constructor(
+    private readonly bucket: string,
+    region: string,
+    client?: S3Client,
+  ) {
+    this.client = client ?? new S3Client({ region });
+  }
+
+  presignPut(key: string, contentType: string, contentLength: number, ttlSeconds: number): Promise<string> {
+    // content-length must be listed as signable, otherwise the presigner drops it and the size limit would not be enforced
+    return getSignedUrl(this.client, new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType, ContentLength: contentLength }), {
+      expiresIn: ttlSeconds,
+      signableHeaders: new Set(['content-type', 'content-length']),
+    });
+  }
+
+  presignGet(key: string, ttlSeconds: number): Promise<string> {
+    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), { expiresIn: ttlSeconds });
+  }
+
+  async delete(keys: string[]): Promise<void> {
+    for (let i = 0; i < keys.length; i += DELETE_BATCH) {
+      const batch = keys.slice(i, i + DELETE_BATCH);
+      const r = await this.client.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true } }));
+      if (r.Errors && r.Errors.length > 0) throw new Error(`S3 delete failed for ${r.Errors.length} object(s)`);
+    }
+  }
+
+  async deletePrefix(prefix: string): Promise<number> {
+    if (prefix === '') throw new Error('deletePrefix needs a non-empty prefix');
+    let total = 0;
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }));
+      const keys = (page.Contents ?? []).map((o) => o.Key).filter((k): k is string => !!k);
+      if (keys.length > 0) {
+        await this.delete(keys);
+        total += keys.length;
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return total;
+  }
+}

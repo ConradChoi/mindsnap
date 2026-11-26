@@ -1,0 +1,37 @@
+export interface Storage {
+  /** signed PUT URL; Content-Type and Content-Length are part of the signature */
+  presignPut(key: string, contentType: string, contentLength: number, ttlSeconds: number): Promise<string>;
+  presignGet(key: string, ttlSeconds: number): Promise<string>;
+  /** missing keys are not an error */
+  delete(keys: string[]): Promise<void>;
+  /** deletes every object under the prefix, returns how many */
+  deletePrefix(prefix: string): Promise<number>;
+}
+
+export class MemoryStorage implements Storage {
+  objects = new Map<string, { body: Buffer; contentType: string }>();
+
+  async presignPut(key: string, contentType: string, contentLength: number, ttlSeconds: number): Promise<string> {
+    return `memory://put/${key}?type=${encodeURIComponent(contentType)}&length=${contentLength}&expires=${ttlSeconds}`;
+  }
+
+  async presignGet(key: string, ttlSeconds: number): Promise<string> {
+    return `memory://get/${key}?expires=${ttlSeconds}`;
+  }
+
+  async delete(keys: string[]): Promise<void> {
+    for (const k of keys) this.objects.delete(k);
+  }
+
+  async deletePrefix(prefix: string): Promise<number> {
+    if (prefix === '') throw new Error('deletePrefix needs a non-empty prefix');
+    let n = 0;
+    for (const k of [...this.objects.keys()]) {
+      if (k.startsWith(prefix)) {
+        this.objects.delete(k);
+        n++;
+      }
+    }
+    return n;
+  }
+}
