@@ -25,7 +25,7 @@ describe('loadConfig', () => {
       nativeRedirect: 'io.ylia.mindsnap://auth-callback',
       accessTtlSeconds: 3600,
       refreshTtlDays: 60,
-      mail: { from: 'MindSnap <no-reply@ylia.io>' },
+      mail: { from: 'MindSnap <no-reply@ylia.io>', region: 'ap-northeast-2' },
       google: null,
       apple: null,
       googleNlKey: null,

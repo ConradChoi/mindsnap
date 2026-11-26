@@ -11,7 +11,8 @@ import { issueTokens, refreshTokens, revokeAllSessionsIn, revokeOtherSessionsIn,
 const FIFTEEN_MIN = 15 * 60;
 const RESET_TOKEN_TTL_MS = 3600_000;
 const RESET_MIN_MS = 400;
-const dummyHash = hashPassword('mindsnap-dummy-password');
+let dummy: Promise<string> | undefined;
+const dummyHash = () => (dummy ??= hashPassword('mindsnap-dummy-password'));
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 // bcrypt only reads the first 72 bytes: longer passwords would silently share a hash
@@ -63,7 +64,7 @@ export function registerEmailAuthRoutes(app: FastifyInstance): void {
     const found = await withService(pool, (tx) => tx.query<{ id: string; encrypted_password: string | null }>('select id, encrypted_password from auth.users where lower(email) = $1', [email]));
     const user = found.rows[0];
     const check = await verifyPassword(body.data.password, user?.encrypted_password ?? null);
-    if (check === 'unsupported') await verifyPassword(body.data.password, await dummyHash); // keep timing alike
+    if (check === 'unsupported') await verifyPassword(body.data.password, await dummyHash()); // keep timing alike
     if (!user || check !== 'ok') return sendError(reply, 'invalid_credentials', '이메일 또는 비밀번호가 올바르지 않습니다.');
 
     const out = await withService(pool, async (tx) => ({ tokens: await issueTokens(tx, user.id, tokenOpts()), me: await loadMe(tx, user.id) }));
@@ -127,7 +128,8 @@ export function registerEmailAuthRoutes(app: FastifyInstance): void {
         await tx.query('update auth.email_tokens set used_at = $2 where user_id = $1 and used_at is null', [found.rows[0].id, at]);
         await tx.query("insert into auth.email_tokens (token_hash, user_id, purpose, expires_at) values ($1, $2, 'recovery', $3)", [sha256(token), found.rows[0].id, new Date(at.getTime() + RESET_TOKEN_TTL_MS)]);
       });
-      await sendMail({ kind: 'password_reset', to: email, link: `${config.webOrigin}/login?reset=true&token=${token}` }, found.rows[0].id);
+      // not awaited: a slow SES call must not make existing accounts distinguishable by response time
+      void sendMail({ kind: 'password_reset', to: email, link: `${config.webOrigin}/login?reset=true&token=${token}` }, found.rows[0].id);
     })().catch((err) => req.log.error(err));
     await Promise.all([work, floor]);
     return reply.code(202).send({ ok: true });

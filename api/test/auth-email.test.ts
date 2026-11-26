@@ -159,6 +159,23 @@ describe('password reset', () => {
     expect(mailer.sent.at(-1)).toEqual({ kind: 'password_changed', to: u.email });
   });
 
+  it('confirm: concurrent double use succeeds once; token stored only hashed', async () => {
+    const u = await member();
+    await post('/v1/auth/password-reset/request', { email: u.email }, undefined, '10.0.10.1');
+    const token = resetToken(u.email);
+    const stored = await t.adminPool.query('select token_hash from auth.email_tokens where user_id = $1', [u.id]);
+    expect(stored.rows.map((r) => r.token_hash)).not.toContain(token);
+    const rs = await Promise.all([1, 2].map((i) => post('/v1/auth/password-reset/confirm', { token, newPassword: `fresh-pass-${i}` })));
+    expect(rs.map((r) => r.statusCode).sort()).toEqual([204, 400]);
+  });
+
+  it('request: 4th request for one address within an hour is silently dropped', async () => {
+    const u = await member();
+    const before = mailer.sent.length;
+    for (let i = 0; i < 4; i++) expect((await post('/v1/auth/password-reset/request', { email: u.email }, undefined, `10.0.11.${i + 1}`)).statusCode).toBe(202);
+    expect(mailer.sent.length).toBe(before + 3);
+  });
+
   it('confirm: expired token is rejected', async () => {
     const u = await member();
     let now = new Date();

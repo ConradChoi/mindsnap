@@ -8,7 +8,7 @@ export type Config = {
   nativeRedirect: string;
   accessTtlSeconds: number;
   refreshTtlDays: number;
-  mail: { from: string };
+  mail: { from: string; region: string };
   s3: { bucket: string; region: string };
   google: { clientId: string; clientSecret: string } | null;
   apple: { servicesId: string; teamId: string; keyId: string; privateKeyPem: string } | null;
@@ -63,7 +63,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     nativeRedirect: 'io.ylia.mindsnap://auth-callback',
     accessTtlSeconds: 3600,
     refreshTtlDays: 60,
-    mail: { from: env.MINDSNAP_MAIL_FROM ?? 'MindSnap <no-reply@ylia.io>' },
+    mail: { from: env.MINDSNAP_MAIL_FROM ?? 'MindSnap <no-reply@ylia.io>', region: nonEmpty(env.MINDSNAP_SES_REGION) ?? 'ap-northeast-2' },
     s3: { bucket: env.MINDSNAP_S3_BUCKET ?? '', region: env.MINDSNAP_AWS_REGION ?? 'ap-northeast-2' },
     google: googleId && googleSecret ? { clientId: googleId, clientSecret: googleSecret } : null,
     apple: appleServices && appleTeam && appleKeyId && applePem ? { servicesId: appleServices, teamId: appleTeam, keyId: appleKeyId, privateKeyPem: applePem } : null,

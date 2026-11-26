@@ -8,7 +8,7 @@ import { registerErrorHandlers } from './http/errors.js';
 import type { Mailer } from './mail/mailer.js';
 import { loggerOptions, type LogOptions } from './http/logging.js';
 
-// Later tasks extend this with their own dependencies (storage, analyzer, providers, mailer).
+// Later tasks extend this with their own dependencies (storage, analyzer, providers).
 export type AppDeps = { config: Config; pool: pg.Pool; logger?: LogOptions; now?: () => Date; mailer: Mailer; resetMinMs?: number };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
