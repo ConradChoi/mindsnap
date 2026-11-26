@@ -78,16 +78,46 @@ describe('processPending', () => {
     expect(fake.calls.sort()).toEqual(['mood note', '기억에 남는 일: e\n이유: r\n원인: c\n개선할 점: i\n행동: a\n요약: s'].sort());
   });
 
-  it('analyzer throws: failed with the first 200 chars, original record untouched', async () => {
+  it('analyzer throws: failed with a fixed error_message, original record untouched', async () => {
     const id = await snap(U, 'will fail');
     const fake = new FakeAnalyzer({ throws: new Error('x'.repeat(300)) });
     expect(await processPending(t.pool, fake, log)).toBe(1);
     const [r] = await rows();
     expect(r.status).toBe('failed');
-    expect(r.error_message).toBe('x'.repeat(200));
+    // members can read error_message: a fixed text, never the analyzer's message
+    expect(r.error_message).toBe('analysis failed');
     expect((await q('select note, deleted_at from public.snaps where id = $1', [id])).rows).toEqual([{ note: 'will fail', deleted_at: null }]);
     // a failed row is not retried
     expect(await processPending(t.pool, new FakeAnalyzer(), log)).toBe(0);
+  });
+
+  it('opt-out while the analyzer is running: the result is not stored, the row is deleted', async () => {
+    await snap(U, 'changed my mind');
+    const fake = new FakeAnalyzer({ score: 0.5, magnitude: 1, onCall: async () => void (await setEnabled(U, false)) });
+    await processPending(t.pool, fake, log);
+    expect(fake.calls).toEqual(['changed my mind']);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('source deleted while the analyzer is running: the result is not stored, the row is deleted', async () => {
+    const id = await snap(U, 'bye');
+    const fake = new FakeAnalyzer({ score: 0.5, onCall: async () => void (await q('delete from public.snaps where id = $1', [id])) });
+    await processPending(t.pool, fake, log);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('opt-out while a failing analysis runs: no failed row is kept either', async () => {
+    await snap(U, 'x');
+    const fake = new FakeAnalyzer({ throws: new Error('boom'), onCall: async () => void (await setEnabled(U, false)) });
+    await processPending(t.pool, fake, log);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('no documentSentiment from the analyzer: score and magnitude are stored as null, not 0', async () => {
+    await snap(U, 'neutral?');
+    await processPending(t.pool, new FakeAnalyzer({ score: null, magnitude: null }), log);
+    const [r] = await rows();
+    expect(r).toMatchObject({ status: 'completed', sentiment_score: null, sentiment_magnitude: null });
   });
 
   it('opt-out just before processing: analyzer never called, row deleted', async () => {
@@ -247,6 +277,12 @@ describe('GoogleNlAnalyzer (injected fetch)', () => {
       encodingType: 'UTF8',
     });
     expect(out).toEqual({ score: -0.3, magnitude: 0.9, entities: [{ name: 'Seoul', type: 'LOCATION', salience: 0.7 }] });
+  });
+
+  it('maps a missing documentSentiment to null, and a missing score inside it (proto3 omits 0) to 0', async () => {
+    const reply = (b: unknown) => (async () => new Response(JSON.stringify(b), { status: 200 })) as typeof fetch;
+    expect(await new GoogleNlAnalyzer('K', reply({ entities: [] })).analyze('x')).toEqual({ score: null, magnitude: null, entities: [] });
+    expect(await new GoogleNlAnalyzer('K', reply({ documentSentiment: { magnitude: 0.4 } })).analyze('x')).toEqual({ score: 0, magnitude: 0.4, entities: [] });
   });
 
   it('http error and network error produce messages without the key or url', async () => {

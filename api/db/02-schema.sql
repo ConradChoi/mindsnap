@@ -235,6 +235,9 @@ create table if not exists public.sentiment_analysis (
 alter table public.sentiment_analysis add column if not exists claimed_at timestamptz;
 create index if not exists sentiment_analysis_user_idx
   on public.sentiment_analysis (user_id, created_at desc);
+-- worker claim and the 03:30 stale-pending purge scan only pending rows by age
+create index if not exists sentiment_analysis_pending_idx
+  on public.sentiment_analysis (created_at) where status = 'pending';
 alter table public.sentiment_analysis enable row level security;
 drop policy if exists sentiment_analysis_select_own on public.sentiment_analysis;
 create policy sentiment_analysis_select_own on public.sentiment_analysis

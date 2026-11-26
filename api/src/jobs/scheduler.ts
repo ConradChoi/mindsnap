@@ -36,7 +36,7 @@ export function startScheduler(opts: Opts): { stop(): void; tick(): Promise<void
       case 'orphan_media_sweep':
         return sweepOrphanMedia(pool, storage, log, at);
       case 'failed_analysis_purge':
-        return { purged: await purgeFailedAnalyses(pool, at) };
+        return purgeFailedAnalyses(pool, at);
     }
   }
 

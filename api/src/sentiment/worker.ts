@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type pg from 'pg';
-import { withService } from '../db/context.js';
+import { withService, type Tx } from '../db/context.js';
 import type { SentimentAnalyzer } from './analyzer.js';
 
 type Log = Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>;
@@ -62,18 +62,41 @@ export async function processPending(pool: pg.Pool, analyzer: SentimentAnalyzer,
   return done;
 }
 
+// error_message is readable by the member (GET /v1/sentiment): never the analyzer's own message
+const FAILED_MESSAGE = 'analysis failed';
+
+// Consent + source check, shared by the pre-send check and the final write. `lock` takes FOR SHARE on the profile and the
+// source row, so an opt-out or delete committing concurrently is either seen here or waits until our write is done.
+async function currentText(tx: Tx, row: Claimed, lock: boolean): Promise<string | null> {
+  const forShare = lock ? ' for share' : '';
+  const p = await tx.query<{ enabled: boolean }>(`select sentiment_analysis_enabled as enabled from public.profiles where id = $1${forShare}`, [row.user_id]);
+  if (p.rows[0]?.enabled === false) return null; // a missing profile counts as enabled, like the trigger
+  const r = await tx.query<{ text: string | null }>(TEXT_SQL[row.source_table] + forShare, [row.source_id, row.user_id]);
+  const t = r.rows[0]?.text;
+  return t && t.trim() !== '' ? t : null;
+}
+
+const dropRow = (tx: Tx, id: string) => tx.query("delete from public.sentiment_analysis where id = $1 and status = 'pending'", [id]);
+
+// Final write: consent and source are checked again in the same transaction, because the member may have opted out or
+// deleted the record while the analyzer was running. Then nothing is stored and the row is dropped.
+async function finish(pool: pg.Pool, row: Claimed, write: (tx: Tx) => Promise<unknown>): Promise<boolean> {
+  return withService(pool, async (tx) => {
+    if ((await currentText(tx, row, true)) === null) {
+      await dropRow(tx, row.id);
+      return false;
+    }
+    await write(tx);
+    return true;
+  });
+}
+
 async function processRow(pool: pg.Pool, analyzer: SentimentAnalyzer, log: Log, row: Claimed): Promise<void> {
   // 1) re-check consent and rebuild the text right before sending (short transaction)
-  const text = await withService(pool, async (tx) => {
-    const p = await tx.query<{ enabled: boolean }>('select sentiment_analysis_enabled as enabled from public.profiles where id = $1', [row.user_id]);
-    if (p.rows[0]?.enabled === false) return null; // a missing profile counts as enabled, like the trigger
-    const r = await tx.query<{ text: string | null }>(TEXT_SQL[row.source_table], [row.source_id, row.user_id]);
-    const t = r.rows[0]?.text;
-    return t && t.trim() !== '' ? t : null;
-  });
+  const text = await withService(pool, (tx) => currentText(tx, row, false));
   if (text === null) {
     // opted out, source deleted or text empty: nothing is sent and the row is dropped
-    await withService(pool, (tx) => tx.query("delete from public.sentiment_analysis where id = $1 and status = 'pending'", [row.id]));
+    await withService(pool, (tx) => dropRow(tx, row.id));
     log.info({ userId: row.user_id, rowId: row.id }, 'sentiment row dropped (opted out, source gone or empty)');
     return;
   }
@@ -81,16 +104,15 @@ async function processRow(pool: pg.Pool, analyzer: SentimentAnalyzer, log: Log, 
   let result;
   try {
     result = await analyzer.analyze(text);
-  } catch (err) {
-    const message = (err instanceof Error ? err.message : 'analysis failed').slice(0, 200);
-    await withService(pool, (tx) =>
-      tx.query("update public.sentiment_analysis set status = 'failed', error_message = $2, claimed_at = null where id = $1 and status = 'pending'", [row.id, message]),
+  } catch {
+    const kept = await finish(pool, row, (tx) =>
+      tx.query("update public.sentiment_analysis set status = 'failed', error_message = $2, claimed_at = null where id = $1 and status = 'pending'", [row.id, FAILED_MESSAGE]),
     );
-    log.warn({ userId: row.user_id, rowId: row.id }, 'sentiment analysis failed');
+    log.warn({ userId: row.user_id, rowId: row.id, kept }, 'sentiment analysis failed');
     return;
   }
-  // 3) store
-  await withService(pool, (tx) =>
+  // 3) store (only if still consented and the source still exists)
+  const stored = await finish(pool, row, (tx) =>
     tx.query(
       `update public.sentiment_analysis
        set status = 'completed', sentiment_score = $2, sentiment_magnitude = $3, entities = $4::jsonb, error_message = null, claimed_at = null
@@ -98,7 +120,7 @@ async function processRow(pool: pg.Pool, analyzer: SentimentAnalyzer, log: Log, 
       [row.id, result.score, result.magnitude, JSON.stringify(result.entities)],
     ),
   );
-  log.info({ userId: row.user_id, rowId: row.id }, 'sentiment analysis completed');
+  log.info({ userId: row.user_id, rowId: row.id }, stored ? 'sentiment analysis completed' : 'sentiment result discarded (opted out or source gone meanwhile)');
 }
 
 // Returns kickSentiment(): schedules one processPending run after the response (setImmediate). Calls made while a

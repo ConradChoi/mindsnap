@@ -37,9 +37,12 @@ export class GoogleNlAnalyzer implements SentimentAnalyzer {
     } catch {
       throw new Error('Google API returned an invalid response');
     }
+    // proto3 JSON drops zero values, so inside documentSentiment a missing field means 0; no documentSentiment at all
+    // means there is no result, which is stored as null (not a fake neutral 0)
+    const ds = body.documentSentiment;
     return {
-      score: body.documentSentiment?.score ?? 0,
-      magnitude: body.documentSentiment?.magnitude ?? 0,
+      score: ds ? (ds.score ?? 0) : null,
+      magnitude: ds ? (ds.magnitude ?? 0) : null,
       entities: (body.entities ?? []).map((e) => ({ name: e.name, type: e.type, salience: e.salience })),
     };
   }

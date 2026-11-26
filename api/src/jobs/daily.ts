@@ -12,6 +12,7 @@ type Log = Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>;
 const SWEEP_ALL = 100_000;
 const BATCH = 200;
 const FAILED_ANALYSIS_DAYS = 30;
+const STALE_PENDING_DAYS = 7; // same as the worker's MAX_AGE
 
 export type AuthCleanupResult = { sessions: number; oauthStates: number; authCodes: number; emailTokens: number; rateEvents: number };
 
@@ -153,9 +154,13 @@ export async function sweepOrphanMedia(pool: pg.Pool, storage: Storage, log: Log
   return { listed, deleted };
 }
 
-// 03:30 KST: analyses that failed and were never retried successfully
-export async function purgeFailedAnalyses(pool: pg.Pool, at: Date): Promise<number> {
-  const cutoff = new Date(at.getTime() - FAILED_ANALYSIS_DAYS * 86_400_000);
-  const r = await withService(pool, (tx) => tx.query("delete from public.sentiment_analysis where status = 'failed' and created_at < $1", [cutoff]));
-  return r.rowCount;
+// 03:30 KST: analyses that failed and were never retried successfully, and pending rows the worker will never pick up
+// any more (it only claims rows younger than 7 days, e.g. while no API key was configured)
+export async function purgeFailedAnalyses(pool: pg.Pool, at: Date): Promise<{ failed: number; stalePending: number }> {
+  const failedCutoff = new Date(at.getTime() - FAILED_ANALYSIS_DAYS * 86_400_000);
+  const pendingCutoff = new Date(at.getTime() - STALE_PENDING_DAYS * 86_400_000);
+  return withService(pool, async (tx) => ({
+    failed: (await tx.query("delete from public.sentiment_analysis where status = 'failed' and created_at < $1", [failedCutoff])).rowCount,
+    stalePending: (await tx.query("delete from public.sentiment_analysis where status = 'pending' and created_at < $1", [pendingCutoff])).rowCount,
+  }));
 }

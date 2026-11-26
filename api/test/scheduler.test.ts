@@ -155,14 +155,16 @@ describe('purgeTrash', () => {
 });
 
 describe('purgeFailedAnalyses', () => {
-  it('deletes failed rows older than 30 days only', async () => {
+  it('deletes failed rows older than 30 days and pending rows older than 7 days (never processed), nothing else', async () => {
     const row = (st: string, age: number) => q("insert into public.sentiment_analysis (user_id, source_table, source_id, status, created_at) values ($1, 'snap', gen_random_uuid(), $2, $3)", [U, st, ago(age)]);
     await row('failed', 31);
     await row('failed', 29);
     await row('completed', 90);
     await row('pending', 3);
-    expect(await purgeFailedAnalyses(t.pool, NOW)).toBe(1);
-    expect(await count('public.sentiment_analysis')).toBe(3);
+    await row('pending', 8);
+    await row('pending', 6.9);
+    expect(await purgeFailedAnalyses(t.pool, NOW)).toEqual({ failed: 1, stalePending: 1 });
+    expect((await q('select status from public.sentiment_analysis order by status')).rows.map((r) => r.status)).toEqual(['completed', 'failed', 'pending', 'pending']);
   });
 });
 

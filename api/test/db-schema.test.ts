@@ -63,6 +63,11 @@ describe('schema port', () => {
     expect(rows).toEqual(['mood_record', 'remember_today', 'snap']);
   });
 
+  it('has a partial index for the worker claim (pending rows by created_at)', async () => {
+    const r = await t.adminPool.query("select indexdef from pg_indexes where schemaname = 'public' and indexname = 'sentiment_analysis_pending_idx'");
+    expect(r.rows[0]?.indexdef).toMatch(/\(created_at\) WHERE \(status = 'pending'::text\)/);
+  });
+
   it('is idempotent when applied again', async () => {
     const { applyMigrations } = await import('../src/db/apply.js');
     await applyMigrations(t.adminUrl);

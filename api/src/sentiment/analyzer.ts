@@ -1,5 +1,6 @@
 export type SentimentEntity = { name: string; type: string; salience: number };
-export type SentimentResult = { score: number; magnitude: number; entities: SentimentEntity[] };
+/** score/magnitude are null when the provider returned no document sentiment at all */
+export type SentimentResult = { score: number | null; magnitude: number | null; entities: SentimentEntity[] };
 
 export interface SentimentAnalyzer {
   analyze(text: string): Promise<SentimentResult>;
@@ -33,6 +34,6 @@ export class FakeAnalyzer implements SentimentAnalyzer {
     if (this.opts.onCall) await this.opts.onCall(text);
     if (this.opts.delayMs) await new Promise((r) => setTimeout(r, this.opts.delayMs));
     if (this.opts.throws) throw this.opts.throws;
-    return { score: this.opts.score ?? 0, magnitude: this.opts.magnitude ?? 0, entities: this.opts.entities ?? [] };
+    return { score: this.opts.score === undefined ? 0 : this.opts.score, magnitude: this.opts.magnitude === undefined ? 0 : this.opts.magnitude, entities: this.opts.entities ?? [] };
   }
 }
