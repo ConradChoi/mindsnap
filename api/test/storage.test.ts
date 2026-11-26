@@ -48,11 +48,22 @@ describe('POST /v1/media/upload-url', () => {
     expect(await bad({ extra: 1 })).toBe(400);
   });
 
-  it("answers 404 for another user's or a missing snap", async () => {
+  it("answers 404 for another user's snap id", async () => {
     const idB = await snapOf(B);
     const body = { kind: 'image', contentType: 'image/png', size: 10 };
     expect((await call('/v1/media/upload-url', c.tokenA, { snapId: idB, ...body })).statusCode).toBe(404);
-    expect((await call('/v1/media/upload-url', c.tokenA, { snapId: '43333333-3333-4333-8333-333333333333', ...body })).statusCode).toBe(404);
+  });
+
+  // Ruling R10: the app uploads first and inserts the snap afterwards (createSnap), so the row need not exist yet
+  it('issues a signed PUT for a snap id that has no row yet, and the snap can then be created with that path', async () => {
+    const id = '43333333-3333-4333-8333-33333333AAAA';
+    const r = await call('/v1/media/upload-url', c.tokenA, { snapId: id, kind: 'image', contentType: 'image/png', size: 10 });
+    expect(r.statusCode).toBe(200);
+    const path = r.json().path;
+    expect(path).toBe(`${A}/${id.toLowerCase()}/image.png`);
+    const created = await call('/v1/snaps', c.tokenA, { id, title: 't', image_path: path });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().image_path).toBe(path);
   });
 });
 

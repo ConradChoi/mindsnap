@@ -121,7 +121,8 @@ export function registerRecordRoutes(app: FastifyInstance): void {
     if (!userId) return reply;
     const b = parse(createSnapBody, req.body, reply);
     if (!b) return reply;
-    // the client picks the id up front so it can upload media under <userId>/<snapId>/ first (as createSnap does)
+    // the client picks the id up front so it can upload media under <userId>/<snapId>/ first (as createSnap does);
+    // POST /v1/media/upload-url does not need this row to exist yet (Ruling R10)
     const id = (b.id ?? randomUUID()).toLowerCase();
     if (b.image_path && !pathOk(b.image_path, userId, id, 'image')) return badPath(reply, 'image_path');
     if (b.audio_path && !pathOk(b.audio_path, userId, id, 'audio')) return badPath(reply, 'audio_path');
