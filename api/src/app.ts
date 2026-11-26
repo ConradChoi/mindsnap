@@ -5,6 +5,7 @@ import type { Config } from './config.js';
 import { registerEmailAuthRoutes } from './auth/email-routes.js';
 import type { OAuthProvider, ProviderName } from './auth/oauth/provider.js';
 import { registerOAuthRoutes } from './auth/oauth/routes.js';
+import { registerAccountRoutes } from './account/delete.js';
 import { registerActivityRoutes } from './data/activity.js';
 import { registerPersonalityRoutes } from './data/personality.js';
 import { registerProfileRoutes } from './data/profile.js';
@@ -58,6 +59,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerActivityRoutes(app);
   registerSentimentRoutes(app);
   registerMediaRoutes(app);
+  registerAccountRoutes(app);
   app.get('/healthz', async () => ({ ok: true }));
   return app;
 }
