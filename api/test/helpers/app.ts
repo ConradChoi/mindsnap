@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { buildApp, type AppDeps } from '../../src/app.js';
+import { MemoryMailer } from '../../src/mail/mailer.js';
 import { loadConfig, type Config } from '../../src/config.js';
 
 export function testConfig(overrides: Partial<Config> = {}): Config {
@@ -12,6 +13,7 @@ export function makeApp(overrides: Partial<AppDeps> & { pool?: pg.Pool } = {}): 
   const deps: AppDeps = {
     config: testConfig(),
     pool: overrides.pool ?? (undefined as unknown as pg.Pool),
+    mailer: new MemoryMailer(),
     ...overrides,
   };
   return buildApp(deps);

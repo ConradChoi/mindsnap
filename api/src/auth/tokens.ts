@@ -76,3 +76,8 @@ export async function revokeSession(pool: pg.Pool, accessToken: string): Promise
 export async function revokeAllSessionsIn(tx: Tx, userId: string): Promise<void> {
   await tx.query('delete from auth.sessions where user_id = $1', [userId]);
 }
+
+// keeps the session identified by `accessToken`, deletes the user's others
+export async function revokeOtherSessionsIn(tx: Tx, userId: string, accessToken: string): Promise<void> {
+  await tx.query('delete from auth.sessions where user_id = $1 and access_hash <> $2', [userId, sha256(accessToken)]);
+}

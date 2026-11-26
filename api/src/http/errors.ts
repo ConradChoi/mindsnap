@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
-export type ErrorCode = 'unauthenticated' | 'forbidden' | 'validation' | 'rate_limited' | 'not_found' | 'conflict' | 'unavailable' | 'internal';
+export type ErrorCode = 'unauthenticated' | 'forbidden' | 'validation' | 'rate_limited' | 'not_found' | 'conflict' | 'unavailable' | 'internal' | 'invalid_credentials' | 'invalid_token' | 'same_password';
 
 const STATUS: Record<ErrorCode, number> = {
   unauthenticated: 401,
@@ -11,6 +11,9 @@ const STATUS: Record<ErrorCode, number> = {
   conflict: 409,
   unavailable: 503,
   internal: 500,
+  invalid_credentials: 400,
+  invalid_token: 400,
+  same_password: 400,
 };
 
 // `field`는 400 validation에서 문제가 된 입력 칸의 이름이다(앱이 칸별 안내에 쓴다). 없으면 응답에 넣지 않는다.
