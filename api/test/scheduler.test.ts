@@ -205,11 +205,40 @@ describe('startScheduler', () => {
     s.stop();
   });
 
+  it('a catch-up after a restart inside the DB backup window (03:38-04:08 KST) waits until the window is over', async () => {
+    await q("insert into public.mood_records (user_id, mood_level, deleted_at) values ($1, 3, $2)", [U, ago(20)]);
+    let clock = kst('03:38');
+    const { s, kick } = mk(() => clock);
+    await s.tick();
+    clock = kst('04:07');
+    await s.tick();
+    expect(kick).toHaveBeenCalledTimes(2); // sentiment kicks are light and keep running
+    expect(logs.filter((l) => l.msg === 'job done')).toHaveLength(0);
+    expect(await count('public.mood_records')).toBe(1);
+    clock = kst('04:08');
+    await s.tick();
+    expect(logs.filter((l) => l.msg === 'job done').map((l) => l.obj.job)).toEqual(['auth_cleanup', 'trash_purge', 'orphan_media_sweep', 'failed_analysis_purge']);
+    expect(await count('public.mood_records')).toBe(0);
+    await s.drain();
+    s.stop();
+  });
+
+  it('a job whose turn comes after the window opened (long previous job) is deferred too', async () => {
+    const times = [kst('03:37'), kst('03:39')];
+    let i = 0;
+    const { s } = mk(() => times[Math.min(i++, times.length - 1)]!);
+    await s.tick();
+    // the first job started at 03:37; by the time the next one would start the clock says 03:39
+    expect(logs.filter((l) => l.msg === 'job done').map((l) => l.obj.job)).toEqual(['auth_cleanup']);
+    await s.drain();
+    s.stop();
+  });
+
   it('a failing job is logged without values and does not block the next one', async () => {
     const storage = new MemoryStorage();
     await q('insert into public.snaps (user_id, title, image_path, deleted_at) values ($1, $2, $3, $4)', [U, 't', `${U}/q/image.jpg`, ago(20)]);
     const bad = new Error('secret-detail');
-    const { s } = mk(() => kst('04:00'), { pool: { connect: async () => { throw bad; } } as any, storage });
+    const { s } = mk(() => kst('04:10'), { pool: { connect: async () => { throw bad; } } as any, storage });
     await s.tick();
     const errs = logs.filter((l) => l.level === 'error');
     expect(errs.length).toBe(4);

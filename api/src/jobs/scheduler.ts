@@ -7,6 +7,9 @@ export type Kick = (() => void) & { drain(): Promise<void> };
 
 const KST_OFFSET_MS = 9 * 3600_000;
 
+// ylia-pg-01 backup window in KST minutes of the day: [03:38, 04:08)
+export const BACKUP_WINDOW = { start: 3 * 60 + 38, end: 4 * 60 + 8 } as const;
+
 // Daily slots in KST, all before the ylia-pg-01 backup window (03:38-04:08).
 export const DAILY_JOBS = [
   { name: 'auth_cleanup', minuteOfDay: 3 * 60 + 10 },
@@ -19,7 +22,7 @@ type Opts = { pool: pg.Pool; storage: Storage; kick: Kick; log: SchedulerLog; no
 
 // Every tick (default 60 s): kick the sentiment runner (the same non-overlapping runner the record routes use, so there is never
 // a second concurrent worker), then run each daily job once per KST day once its slot has passed. A restart after a slot
-// catches up once (the jobs are idempotent). A job failure is logged by name/code only and does not stop the other jobs.
+// catches up once (the jobs are idempotent), but never inside the backup window: it waits until 04:08. A job failure is logged by name/code only and does not stop the other jobs.
 export function startScheduler(opts: Opts): { stop(): void; tick(): Promise<void>; drain(): Promise<void> } {
   const { pool, storage, kick, log } = opts;
   const now = opts.now ?? (() => new Date());
@@ -41,12 +44,16 @@ export function startScheduler(opts: Opts): { stop(): void; tick(): Promise<void
   }
 
   async function runDaily(): Promise<void> {
-    const at = now();
-    const kst = new Date(at.getTime() + KST_OFFSET_MS);
-    const date = kst.toISOString().slice(0, 10);
-    const minuteOfDay = kst.getUTCHours() * 60 + kst.getUTCMinutes();
     for (const { name, minuteOfDay: slot } of DAILY_JOBS) {
+      // the clock is read per job: a long earlier job can push a later one into the backup window
+      const at = now();
+      const kst = new Date(at.getTime() + KST_OFFSET_MS);
+      const date = kst.toISOString().slice(0, 10);
+      const minuteOfDay = kst.getUTCHours() * 60 + kst.getUTCMinutes();
       if (minuteOfDay < slot || doneOn.get(name) === date) continue;
+      // a catch-up (restart after the slot, or a job delayed by the one before it) never starts during the DB backup;
+      // it is not marked done, so the first tick after the window runs it
+      if (minuteOfDay >= BACKUP_WINDOW.start && minuteOfDay < BACKUP_WINDOW.end) continue;
       try {
         const result = await runJob(name, at);
         doneOn.set(name, date);
