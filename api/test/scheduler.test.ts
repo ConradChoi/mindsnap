@@ -82,9 +82,41 @@ describe('purgeTrash', () => {
     const s = new MemoryStorage();
     await q('insert into public.mood_records (user_id, mood_level, deleted_at) values ($1, 3, $2), ($1, 3, $3)', [U, ago(20), ago(2)]);
     await q("insert into public.remember_today (user_id, mood_level, memorable_event, reason, cause, improvement, action, summary, deleted_at) values ($1, 3, 'e', 'r', 'c', 'i', 'a', 's', $2), ($1, 3, 'e', 'r', 'c', 'i', 'a', 's', $3)", [U, ago(20), ago(2)]);
-    expect(await purgeTrash(t.pool, s, log, NOW)).toBe(2);
+    await q("insert into public.personality_test_results (user_id, test_type, result_key, deleted_at) values ($1, 'shape', 'k', $2), ($1, 'shape', 'k', $3), ($1, 'shape', 'k', null)", [U, ago(20), ago(2)]);
+    expect(await purgeTrash(t.pool, s, log, NOW)).toBe(3);
     expect(await count('public.mood_records')).toBe(1);
     expect(await count('public.remember_today')).toBe(1);
+    expect(await count('public.personality_test_results')).toBe(2);
+  });
+
+  it('14-day boundary: exactly 14 days in the trash stays (still restorable), one second more is purged', async () => {
+    const s = new MemoryStorage();
+    const edge = new Date(NOW.getTime() - 14 * DAY);
+    const over = new Date(edge.getTime() - 1000);
+    await q('insert into public.mood_records (user_id, mood_level, deleted_at) values ($1, 3, $2), ($1, 3, $3)', [U, edge, over]);
+    await q("insert into public.personality_test_results (user_id, test_type, result_key, deleted_at) values ($1, 'shape', 'k', $2), ($1, 'shape', 'k', $3)", [U, edge, over]);
+    expect(await purgeTrash(t.pool, s, log, NOW)).toBe(2);
+    expect((await q('select deleted_at from public.mood_records')).rows.map((r) => r.deleted_at.getTime())).toEqual([edge.getTime()]);
+    expect((await q('select deleted_at from public.personality_test_results')).rows.map((r) => r.deleted_at.getTime())).toEqual([edge.getTime()]);
+  });
+
+  it('a row restored while its files were being deleted is not purged, and its analysis row survives', async () => {
+    const mem = new MemoryStorage();
+    const raced = await snap(U, ago(20), `${U}/r/image.jpg`, null);
+    await q("insert into public.sentiment_analysis (user_id, source_table, source_id, status) values ($1, 'snap', $2, 'completed')", [U, raced]);
+    const storage: Storage = {
+      presignPut: mem.presignPut.bind(mem),
+      presignGet: mem.presignGet.bind(mem),
+      deletePrefix: mem.deletePrefix.bind(mem),
+      list: mem.list.bind(mem),
+      async delete(keys) {
+        await q('update public.snaps set deleted_at = null where id = $1', [raced]); // the member restores it meanwhile
+        return mem.delete(keys);
+      },
+    };
+    expect(await purgeTrash(t.pool, storage, log, NOW)).toBe(0);
+    expect(await count('public.snaps')).toBe(1);
+    expect(await count('public.sentiment_analysis')).toBe(1);
   });
 
   it('keeps a row whose file deletion failed (retried next run) and still purges the others; logs ids only', async () => {

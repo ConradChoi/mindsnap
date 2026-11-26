@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { withUser, type Tx } from '../db/context.js';
 import { requireUser } from '../http/auth.js';
 import { sendError } from '../http/errors.js';
-import { authId, getRow, notFound, now, parse, setDeletedAt, UUID_RE, type Row } from './rows.js';
+import { authId, getRow, notFound, now, parse, restoreRow, setDeletedAt, UUID_RE, type Row } from './rows.js';
+import { TRASH_RETENTION_DAYS } from './trash.js';
 
 const tags = z.array(z.string().max(100)).max(50);
 const note = z.string().max(10_000).nullable();
@@ -106,7 +107,8 @@ export function registerRecordRoutes(app: FastifyInstance): void {
     app.post(`${base}/:id/restore`, async (req, reply) => {
       const a = authId(req, reply);
       if (!a) return reply;
-      const ok = await withUser(pool(), a.userId, (tx) => setDeletedAt(tx, table, a.id, null));
+      const cutoff = new Date(now(req).getTime() - TRASH_RETENTION_DAYS * 86_400_000);
+      const ok = await withUser(pool(), a.userId, (tx) => restoreRow(tx, table, a.id, cutoff));
       return ok ? reply.code(204).send() : notFound(reply);
     });
   }

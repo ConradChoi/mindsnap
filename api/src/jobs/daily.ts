@@ -62,9 +62,11 @@ export async function purgeTrash(pool: pg.Pool, storage: Storage, log: Log, at: 
       }
       if (ok.length > 0) {
         purged += await withService(pool, async (tx) => {
-          const del = await tx.query(`delete from public.${table} where id = any($1::uuid[]) and deleted_at < $2`, [ok, cutoff]);
-          if (source) await tx.query('delete from public.sentiment_analysis where source_table = $1::public.sentiment_source_table and source_id = any($2::uuid[])', [source, ok]);
-          return del.rowCount;
+          // the deleted_at re-check skips a row restored since the select; only ids really deleted lose their analysis row
+          const del = await tx.query<{ id: string }>(`delete from public.${table} where id = any($1::uuid[]) and deleted_at < $2 returning id`, [ok, cutoff]);
+          const gone = del.rows.map((r) => r.id);
+          if (source && gone.length > 0) await tx.query('delete from public.sentiment_analysis where source_table = $1::public.sentiment_source_table and source_id = any($2::uuid[])', [source, gone]);
+          return gone.length;
         });
       }
     }

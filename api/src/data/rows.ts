@@ -45,9 +45,15 @@ export async function getRow(tx: Tx, table: OwnedTable, id: string): Promise<Row
 }
 
 // Row-level security hides other users' rows, so "not mine" and "missing" are the same 0-row result.
-export async function setDeletedAt(tx: Tx, table: 'snaps' | 'mood_records' | 'remember_today', id: string, at: Date | null): Promise<boolean> {
+export async function setDeletedAt(tx: Tx, table: 'snaps' | 'mood_records' | 'remember_today', id: string, at: Date): Promise<boolean> {
   // deleting an already deleted row is a miss: it must not push the 14-day trash window forward
-  const guard = at ? 'and deleted_at is null' : '';
-  const r = await tx.query(`update public.${table} set deleted_at = $2 where id = $1 ${guard}`, [id, at]);
+  const r = await tx.query(`update public.${table} set deleted_at = $2 where id = $1 and deleted_at is null`, [id, at]);
+  return r.rowCount > 0;
+}
+
+// Restore only what the trash list still shows (deleted_at >= cutoff, same boundary as GET /v1/trash): a row past the
+// 14-day window is waiting for the purge and answers 404. Restoring a live row stays a harmless no-op success.
+export async function restoreRow(tx: Tx, table: 'snaps' | 'mood_records' | 'remember_today', id: string, cutoff: Date): Promise<boolean> {
+  const r = await tx.query(`update public.${table} set deleted_at = null where id = $1 and (deleted_at is null or deleted_at >= $2)`, [id, cutoff]);
   return r.rowCount > 0;
 }

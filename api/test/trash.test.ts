@@ -49,4 +49,25 @@ describe('trash', () => {
     expect((await call('POST', `/v1/snaps/${s1}/restore`, c.tokenA)).statusCode).toBe(204);
     expect((await call('GET', '/v1/trash', c.tokenA)).json().snaps.map((x: any) => x.id)).toEqual([s2]);
   });
+
+  it.each([
+    ['snaps', '/v1/snaps', "insert into public.snaps (user_id, title, deleted_at) values ($1, 't', $2) returning id"],
+    ['mood_records', '/v1/mood-records', 'insert into public.mood_records (user_id, mood_level, deleted_at) values ($1, 3, $2) returning id'],
+    [
+      'remember_today',
+      '/v1/remember-today',
+      "insert into public.remember_today (user_id, mood_level, memorable_event, reason, cause, improvement, action, summary, deleted_at) values ($1, 3, 'e', 'r', 'c', 'i', 'a', 's', $2) returning id",
+    ],
+  ])('%s restore refuses rows trashed more than 14 days ago (404, like the trash list); exactly 14 days is still restorable', async (table, base, sql) => {
+    const now = new Date('2026-06-20T00:00:00Z');
+    c.clock.now = now;
+    const ins = async (deletedAt: Date) => (await c.t.adminPool.query(sql, [A, deletedAt])).rows[0].id as string;
+    const edge = await ins(new Date(now.getTime() - 14 * DAY));
+    const over = await ins(new Date(now.getTime() - 14 * DAY - 1000));
+    const r = await call('POST', `${base}/${over}/restore`, c.tokenA);
+    expect(r.statusCode).toBe(404);
+    expect((await c.t.adminPool.query(`select deleted_at from public.${table} where id = $1`, [over])).rows[0].deleted_at).not.toBeNull();
+    expect((await call('POST', `${base}/${edge}/restore`, c.tokenA)).statusCode).toBe(204);
+    expect((await c.t.adminPool.query(`select deleted_at from public.${table} where id = $1`, [edge])).rows[0].deleted_at).toBeNull();
+  });
 });
