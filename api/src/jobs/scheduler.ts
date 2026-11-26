@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import type { Storage } from '../storage/storage.js';
-import { purgeExpiredAuth, purgeFailedAnalyses, purgeTrash } from './daily.js';
+import { purgeExpiredAuth, purgeFailedAnalyses, purgeTrash, sweepOrphanMedia } from './daily.js';
 
 export type SchedulerLog = { info(obj: object, msg?: string): void; warn(obj: object, msg?: string): void; error(obj: object, msg?: string): void };
 export type Kick = (() => void) & { drain(): Promise<void> };
@@ -11,6 +11,7 @@ const KST_OFFSET_MS = 9 * 3600_000;
 export const DAILY_JOBS = [
   { name: 'auth_cleanup', minuteOfDay: 3 * 60 + 10 },
   { name: 'trash_purge', minuteOfDay: 3 * 60 + 20 },
+  { name: 'orphan_media_sweep', minuteOfDay: 3 * 60 + 25 },
   { name: 'failed_analysis_purge', minuteOfDay: 3 * 60 + 30 },
 ] as const;
 
@@ -26,6 +27,19 @@ export function startScheduler(opts: Opts): { stop(): void; tick(): Promise<void
   let inflight: Promise<void> | null = null;
   let stopped = false;
 
+  async function runJob(name: (typeof DAILY_JOBS)[number]['name'], at: Date): Promise<object> {
+    switch (name) {
+      case 'auth_cleanup':
+        return purgeExpiredAuth(pool, at);
+      case 'trash_purge':
+        return { purged: await purgeTrash(pool, storage, log, at) };
+      case 'orphan_media_sweep':
+        return sweepOrphanMedia(pool, storage, log, at);
+      case 'failed_analysis_purge':
+        return { purged: await purgeFailedAnalyses(pool, at) };
+    }
+  }
+
   async function runDaily(): Promise<void> {
     const at = now();
     const kst = new Date(at.getTime() + KST_OFFSET_MS);
@@ -34,8 +48,7 @@ export function startScheduler(opts: Opts): { stop(): void; tick(): Promise<void
     for (const { name, minuteOfDay: slot } of DAILY_JOBS) {
       if (minuteOfDay < slot || doneOn.get(name) === date) continue;
       try {
-        const result =
-          name === 'auth_cleanup' ? await purgeExpiredAuth(pool, at) : name === 'trash_purge' ? { purged: await purgeTrash(pool, storage, log, at) } : { purged: await purgeFailedAnalyses(pool, at) };
+        const result = await runJob(name, at);
         doneOn.set(name, date);
         log.info({ job: name, ...result }, 'job done');
       } catch (err) {

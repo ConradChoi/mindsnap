@@ -151,3 +151,48 @@ describe('MemoryStorage', () => {
     expect(m.objects.size).toBe(0);
   });
 });
+
+describe('Storage.list', () => {
+  const collect = async (it: AsyncIterable<{ key: string; lastModified: Date }>) => {
+    const out: { key: string; lastModified: Date }[] = [];
+    for await (const o of it) out.push(o);
+    return out;
+  };
+
+  it('MemoryStorage lists keys in key order with lastModified, optionally under a prefix', async () => {
+    const m = new MemoryStorage();
+    const t1 = new Date('2026-01-01T00:00:00Z');
+    m.objects.set(`${B}/a/image.jpg`, { body: Buffer.alloc(0), contentType: 'x', lastModified: t1 });
+    m.objects.set(`${A}/a/image.jpg`, { body: Buffer.alloc(0), contentType: 'x', lastModified: t1 });
+    m.objects.set(`${A}/b/audio.m4a`, { body: Buffer.alloc(0), contentType: 'x' }); // no time given: counts as just written
+    const all = await collect(m.list());
+    expect(all.map((o) => o.key)).toEqual([`${A}/a/image.jpg`, `${A}/b/audio.m4a`, `${B}/a/image.jpg`].sort());
+    expect(all.find((o) => o.key === `${A}/a/image.jpg`)!.lastModified).toEqual(t1);
+    expect(all.find((o) => o.key === `${A}/b/audio.m4a`)!.lastModified.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    expect((await collect(m.list(`${B}/`))).map((o) => o.key)).toEqual([`${B}/a/image.jpg`]);
+  });
+
+  it('S3Storage pages through ListObjectsV2 with the continuation token', async () => {
+    const t1 = new Date('2026-01-01T00:00:00Z');
+    const sent: any[] = [];
+    const pages = [
+      { Contents: [{ Key: 'k1', LastModified: t1 }, { Key: 'k2', LastModified: t1 }], IsTruncated: true, NextContinuationToken: 'tok' },
+      { Contents: [{ Key: 'k3' }], IsTruncated: false },
+    ];
+    const client = { send: async (cmd: any) => (sent.push(cmd.input), pages[sent.length - 1]) } as any;
+    const s = new S3Storage('test-bucket', 'ap-northeast-2', client);
+    const out = await collect(s.list('pre/'));
+    expect(out.map((o) => o.key)).toEqual(['k1', 'k2', 'k3']);
+    expect(out[0]!.lastModified).toEqual(t1);
+    expect(out[2]!.lastModified.getTime()).toBeGreaterThan(Date.now() - 60_000); // missing time: treated as new (never swept)
+    expect(sent).toEqual([
+      { Bucket: 'test-bucket', Prefix: 'pre/', ContinuationToken: undefined },
+      { Bucket: 'test-bucket', Prefix: 'pre/', ContinuationToken: 'tok' },
+    ]);
+  });
+
+  it('S3Storage list propagates a listing error', async () => {
+    const client = { send: async () => { throw new Error('denied'); } } as any;
+    await expect(collect(new S3Storage('b', 'ap-northeast-2', client).list())).rejects.toThrow('denied');
+  });
+});

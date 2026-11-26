@@ -5,6 +5,7 @@ import { sweepAuthCodes, sweepOauthStates } from '../auth/sweep.js';
 import { TRASH_RETENTION_DAYS } from '../data/trash.js';
 import { withService } from '../db/context.js';
 import type { Storage } from '../storage/storage.js';
+import { UUID_RE } from '../data/rows.js';
 
 type Log = Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>;
 
@@ -69,6 +70,85 @@ export async function purgeTrash(pool: pg.Pool, storage: Storage, log: Log, at: 
     }
   }
   return purged;
+}
+
+const ORPHAN_MIN_AGE_MS = 24 * 3600_000;
+// safety stop: a run that would delete more than this many objects AND this share of the bucket deletes nothing
+// (protects against a wrong/empty database, where every folder would look orphaned)
+const ORPHAN_MAX_DELETE = 100;
+const ORPHAN_MAX_SHARE = 0.2;
+
+type Folder = { keys: string[]; newest: number };
+
+export type OrphanSweepResult = { listed: number; deleted: number };
+
+// 03:25 KST: media nobody can reach any more.
+//  - `<uid>/...` where uid is not in auth.users (late uploads after account deletion, leftovers of a failed delete)
+//  - `<uid>/<snapId>/...` where no snap row with that id belongs to uid (Ruling R10: the app uploads before it inserts
+//    the snap, so an abandoned create leaves files behind; also late uploads after the snap was purged)
+// A folder is only removed when every object in it is older than 24h, so an upload whose snap is about to be created is
+// never touched. Order: full listing, then the DB lookups, then deletes, so a listing or DB failure throws before
+// anything is deleted. Keys outside these layouts are left alone. Logs carry counts only (no keys).
+export async function sweepOrphanMedia(pool: pg.Pool, storage: Storage, log: Log, at: Date): Promise<OrphanSweepResult> {
+  const cutoff = at.getTime() - ORPHAN_MIN_AGE_MS;
+  const users = new Map<string, Folder>(); // uid -> whole user folder
+  const snapFolders = new Map<string, Map<string, Folder>>(); // uid -> snapId -> folder
+  const add = (f: Folder | undefined, key: string, t: number): Folder => {
+    const folder = f ?? { keys: [], newest: 0 };
+    folder.keys.push(key);
+    folder.newest = Math.max(folder.newest, t);
+    return folder;
+  };
+  let listed = 0;
+  for await (const o of storage.list()) {
+    listed++;
+    const [uidRaw, snapRaw, ...rest] = o.key.split('/');
+    if (snapRaw === undefined || !uidRaw || !UUID_RE.test(uidRaw)) continue; // only keys inside a `<uuid>/` folder
+    const uid = uidRaw.toLowerCase();
+    const t = o.lastModified.getTime();
+    users.set(uid, add(users.get(uid), o.key, t));
+    if (snapRaw && UUID_RE.test(snapRaw) && rest.length > 0) {
+      const perUser = snapFolders.get(uid) ?? new Map<string, Folder>();
+      perUser.set(snapRaw.toLowerCase(), add(perUser.get(snapRaw.toLowerCase()), o.key, t));
+      snapFolders.set(uid, perUser);
+    }
+  }
+
+  const { liveUsers, ownedSnaps } = await withService(pool, async (tx) => {
+    const ids = [...users.keys()];
+    const u = await tx.query<{ id: string }>('select id::text from auth.users where id = any($1::uuid[])', [ids]);
+    const snapIds = [...new Set([...snapFolders.values()].flatMap((m) => [...m.keys()]))];
+    const sn = await tx.query<{ id: string; user_id: string }>('select id::text, user_id::text from public.snaps where id = any($1::uuid[])', [snapIds]);
+    return { liveUsers: new Set(u.rows.map((r) => r.id)), ownedSnaps: new Set(sn.rows.map((r) => `${r.user_id}/${r.id}`)) };
+  });
+
+  const doomed: Folder[] = [];
+  for (const [uid, folder] of users) {
+    if (!liveUsers.has(uid)) {
+      if (folder.newest < cutoff) doomed.push(folder);
+      continue;
+    }
+    for (const [snapId, sf] of snapFolders.get(uid) ?? []) {
+      if (!ownedSnaps.has(`${uid}/${snapId}`) && sf.newest < cutoff) doomed.push(sf);
+    }
+  }
+  const planned = doomed.reduce((n, f) => n + f.keys.length, 0);
+  if (planned > ORPHAN_MAX_DELETE && planned > listed * ORPHAN_MAX_SHARE) {
+    log.error({ job: 'orphan_media_sweep', listed, planned }, 'orphan media sweep refused: too many objects would be deleted, check the bucket/database pairing');
+    return { listed, deleted: 0 };
+  }
+  let deleted = 0;
+  let failedFolders = 0;
+  for (const f of doomed) {
+    try {
+      await storage.delete(f.keys);
+      deleted += f.keys.length;
+    } catch {
+      failedFolders++;
+    }
+  }
+  if (failedFolders > 0) log.error({ job: 'orphan_media_sweep', failedFolders }, 'orphan media sweep: some folders could not be deleted, retried next run');
+  return { listed, deleted };
 }
 
 // 03:30 KST: analyses that failed and were never retried successfully

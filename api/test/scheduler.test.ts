@@ -95,6 +95,7 @@ describe('purgeTrash', () => {
       presignPut: mem.presignPut.bind(mem),
       presignGet: mem.presignGet.bind(mem),
       deletePrefix: mem.deletePrefix.bind(mem),
+      list: mem.list.bind(mem),
       async delete(keys) {
         if (keys.some((k) => k.includes('/bad/'))) throw new Error('boom secret-detail');
         return mem.delete(keys);
@@ -159,13 +160,13 @@ describe('startScheduler', () => {
     await s.tick();
     expect(await count('public.sentiment_analysis')).toBe(0);
     const done = logs.filter((l) => l.msg === 'job done').map((l) => l.obj.job);
-    expect(done).toEqual(['auth_cleanup', 'trash_purge', 'failed_analysis_purge']);
+    expect(done).toEqual(['auth_cleanup', 'trash_purge', 'orphan_media_sweep', 'failed_analysis_purge']);
     logs.length = 0;
     await s.tick();
     expect(logs.filter((l) => l.msg === 'job done')).toHaveLength(0); // same day: not again
     clock = new Date(clock.getTime() + DAY);
     await s.tick();
-    expect(logs.filter((l) => l.msg === 'job done')).toHaveLength(3);
+    expect(logs.filter((l) => l.msg === 'job done')).toHaveLength(4);
     await s.drain();
     s.stop();
   });
@@ -177,7 +178,7 @@ describe('startScheduler', () => {
     const { s } = mk(() => kst('04:00'), { pool: { connect: async () => { throw bad; } } as any, storage });
     await s.tick();
     const errs = logs.filter((l) => l.level === 'error');
-    expect(errs.length).toBe(3);
+    expect(errs.length).toBe(4);
     expect(JSON.stringify(errs)).not.toContain('secret-detail');
     await s.drain();
     s.stop();
