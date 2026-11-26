@@ -5,6 +5,12 @@ import type { Config } from './config.js';
 import { registerEmailAuthRoutes } from './auth/email-routes.js';
 import type { OAuthProvider, ProviderName } from './auth/oauth/provider.js';
 import { registerOAuthRoutes } from './auth/oauth/routes.js';
+import { registerActivityRoutes } from './data/activity.js';
+import { registerPersonalityRoutes } from './data/personality.js';
+import { registerProfileRoutes } from './data/profile.js';
+import { registerRecordRoutes } from './data/records.js';
+import { registerSentimentRoutes } from './data/sentiment.js';
+import { registerTrashRoutes } from './data/trash.js';
 import { registerAuth } from './http/auth.js';
 import { registerErrorHandlers } from './http/errors.js';
 import type { Mailer } from './mail/mailer.js';
@@ -35,6 +41,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   registerEmailAuthRoutes(app);
   registerOAuthRoutes(app);
+  registerProfileRoutes(app);
+  registerRecordRoutes(app);
+  registerTrashRoutes(app);
+  registerPersonalityRoutes(app);
+  registerActivityRoutes(app);
+  registerSentimentRoutes(app);
   app.get('/healthz', async () => ({ ok: true }));
   return app;
 }
