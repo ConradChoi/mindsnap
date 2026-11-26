@@ -6,6 +6,7 @@ import { withService, type Tx } from '../../db/context.js';
 import { sendError } from '../../http/errors.js';
 import { loadMe } from '../email-routes.js';
 import { rateKeyForIp, reserve } from '../rate-limit.js';
+import { sweepAuthCodes, sweepOauthStates } from '../sweep.js';
 import { issueTokens } from '../tokens.js';
 import { PROVIDER_NAMES, type ProviderIdentity, type ProviderName } from './provider.js';
 
@@ -65,7 +66,7 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
     const nonce = newSecret();
     const at = now();
     await withService(pool, async (tx) => {
-      await tx.query(`delete from auth.oauth_states where state_hash in (select state_hash from auth.oauth_states where expires_at < $1 limit ${SWEEP_BATCH} for update skip locked)`, [at]);
+      await sweepOauthStates(tx, at, SWEEP_BATCH);
       await tx.query('insert into auth.oauth_states (state_hash, provider, client, code_challenge, nonce, expires_at) values ($1, $2, $3, $4, $5, $6)', [
         sha256hex(state),
         name,
@@ -122,7 +123,7 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
           const userId = await withService(pool, async (tx) => {
             const uid = await findOrCreateUser(tx, name, identity, now());
             const t = now();
-            await tx.query(`delete from auth.auth_codes where code_hash in (select code_hash from auth.auth_codes where expires_at < $1 limit ${SWEEP_BATCH} for update skip locked)`, [t]);
+            await sweepAuthCodes(tx, t, SWEEP_BATCH);
             await tx.query('insert into auth.auth_codes (code_hash, user_id, code_challenge, expires_at) values ($1, $2, $3, $4)', [
               sha256hex(code),
               uid,

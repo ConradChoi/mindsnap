@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { withService, type Tx } from '../db/context.js';
 
 // must exceed the longest window used (24 hours: already_registered mail cap)
-const RETENTION_SECONDS = 25 * 3600;
+export const RETENTION_SECONDS = 25 * 3600;
 
 export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();

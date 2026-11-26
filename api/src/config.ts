@@ -71,7 +71,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     google: googleId && googleSecret ? { clientId: googleId, clientSecret: googleSecret } : null,
     apple: appleServices && appleTeam && appleKeyId && applePem ? { servicesId: appleServices, teamId: appleTeam, keyId: appleKeyId, privateKeyPem: applePem } : null,
     googleNlKey: nonEmpty(env.MINDSNAP_GOOGLE_NL_KEY) ?? null,
-    minVersion: { ios: env.MINDSNAP_MIN_VERSION_IOS ?? '0.0.0', android: env.MINDSNAP_MIN_VERSION_ANDROID ?? '0.0.0' },
+    minVersion: { ios: nonEmpty(env.MINDSNAP_MIN_VERSION_IOS) ?? '1.2', android: nonEmpty(env.MINDSNAP_MIN_VERSION_ANDROID) ?? '1.2' },
     storeUrls: { ios: env.MINDSNAP_STORE_URL_IOS ?? '', android: env.MINDSNAP_STORE_URL_ANDROID ?? '' },
   };
 }

@@ -102,10 +102,14 @@ async function processRow(pool: pg.Pool, analyzer: SentimentAnalyzer, log: Log, 
 }
 
 // Returns kickSentiment(): schedules one processPending run after the response (setImmediate). Calls made while a
-// run is in progress collapse into a single follow-up run, so bursts never stack up.
-export function createKicker(pool: pg.Pool, analyzer: SentimentAnalyzer, log: Log): () => void {
+// run is in progress collapse into a single follow-up run, so bursts never stack up. `drain()` resolves once every
+// scheduled or running run has finished (graceful shutdown: drain before ending the pool).
+export type Kicker = (() => void) & { drain(): Promise<void> };
+
+export function createKicker(pool: pg.Pool, analyzer: SentimentAnalyzer, log: Log): Kicker {
   let running = false;
   let again = false;
+  const scheduled = new Set<Promise<void>>();
   const run = async (): Promise<void> => {
     if (running) {
       again = true;
@@ -123,7 +127,17 @@ export function createKicker(pool: pg.Pool, analyzer: SentimentAnalyzer, log: Lo
       running = false;
     }
   };
-  return () => {
-    setImmediate(() => void run());
+  const kick = () => {
+    const p: Promise<void> = new Promise<void>((resolve) => {
+      setImmediate(() => void run().finally(resolve));
+    }).finally(() => {
+      scheduled.delete(p);
+    });
+    scheduled.add(p);
   };
+  return Object.assign(kick, {
+    async drain(): Promise<void> {
+      while (scheduled.size > 0) await Promise.all([...scheduled]);
+    },
+  });
 }

@@ -5,6 +5,7 @@ import type { Config } from './config.js';
 import { registerEmailAuthRoutes } from './auth/email-routes.js';
 import type { OAuthProvider, ProviderName } from './auth/oauth/provider.js';
 import { registerOAuthRoutes } from './auth/oauth/routes.js';
+import { registerAppConfigRoutes } from './app-config.js';
 import { registerAccountRoutes } from './account/delete.js';
 import { registerActivityRoutes } from './data/activity.js';
 import { registerPersonalityRoutes } from './data/personality.js';
@@ -17,7 +18,7 @@ import { registerErrorHandlers } from './http/errors.js';
 import type { Mailer } from './mail/mailer.js';
 import { registerMediaRoutes } from './storage/routes.js';
 import type { Storage } from './storage/storage.js';
-import { createKicker } from './sentiment/worker.js';
+import { createKicker, type Kicker } from './sentiment/worker.js';
 import type { SentimentAnalyzer } from './sentiment/analyzer.js';
 import { loggerOptions, type LogOptions } from './http/logging.js';
 
@@ -34,7 +35,7 @@ export type AppDeps = {
 };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
-  const app = Fastify({ logger: loggerOptions(deps.logger), bodyLimit: 1_048_576 });
+  const app = Fastify({ logger: loggerOptions(deps.logger), bodyLimit: 1_048_576, trustProxy: 'loopback' });
   app.decorate('deps', deps);
   app.decorate('recordCreatedHooks', [] as CreatedHook[]);
   // new records are analyzed right after the response; the scheduler (Task 10) calls the same kick every minute
@@ -60,6 +61,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerSentimentRoutes(app);
   registerMediaRoutes(app);
   registerAccountRoutes(app);
+  registerAppConfigRoutes(app);
   app.get('/healthz', async () => ({ ok: true }));
   return app;
 }
@@ -67,6 +69,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 declare module 'fastify' {
   interface FastifyInstance {
     deps: AppDeps;
-    kickSentiment: () => void;
+    kickSentiment: Kicker;
   }
 }
