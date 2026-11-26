@@ -4,8 +4,15 @@ export interface Storage {
   presignGet(key: string, ttlSeconds: number): Promise<string>;
   /** missing keys are not an error */
   delete(keys: string[]): Promise<void>;
-  /** deletes every object under the prefix, returns how many */
+  /** deletes every object under a `<uuid>/` prefix (anything else throws), returns how many */
   deletePrefix(prefix: string): Promise<number>;
+}
+
+const USER_PREFIX_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/i;
+
+/** deletePrefix only works on one user's folder (`<uuid>/`), so a short prefix can never sweep across users */
+export function assertUserPrefix(prefix: string): void {
+  if (!USER_PREFIX_RE.test(prefix)) throw new Error('deletePrefix needs a prefix of the form <uuid>/');
 }
 
 export class MemoryStorage implements Storage {
@@ -24,7 +31,7 @@ export class MemoryStorage implements Storage {
   }
 
   async deletePrefix(prefix: string): Promise<number> {
-    if (prefix === '') throw new Error('deletePrefix needs a non-empty prefix');
+    assertUserPrefix(prefix);
     let n = 0;
     for (const k of [...this.objects.keys()]) {
       if (k.startsWith(prefix)) {

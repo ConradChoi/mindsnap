@@ -18,7 +18,7 @@ import { registerMediaRoutes } from './storage/routes.js';
 import type { Storage } from './storage/storage.js';
 import { loggerOptions, type LogOptions } from './http/logging.js';
 
-// Later tasks extend this with their own dependencies (storage, analyzer, ...).
+// Later tasks extend this with their own dependencies (analyzer, ...).
 export type AppDeps = {
   config: Config;
   pool: pg.Pool;

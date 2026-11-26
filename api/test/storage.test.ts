@@ -1,8 +1,7 @@
-import { S3Client } from '@aws-sdk/client-s3';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pathOk } from '../src/data/records.js';
 import { MemoryStorage } from '../src/storage/storage.js';
-import { S3Storage } from '../src/storage/s3.js';
+import { createS3Client, S3Storage } from '../src/storage/s3.js';
 import { A, B, bearer, useDataApp } from './helpers/data.js';
 
 const c = useDataApp();
@@ -98,7 +97,7 @@ describe('POST /v1/media/delete', () => {
 });
 
 describe('S3Storage (offline signing, fake credentials)', () => {
-  const s3 = new S3Storage('test-bucket', 'ap-northeast-2', new S3Client({ region: 'ap-northeast-2', credentials: { accessKeyId: 'AKIAFAKEFAKEFAKEFAKE', secretAccessKey: 'fakefakefakefakefakefakefakefakefakefake' } }));
+  const s3 = new S3Storage('test-bucket', 'ap-northeast-2', createS3Client('ap-northeast-2', { accessKeyId: 'AKIAFAKEFAKEFAKEFAKE', secretAccessKey: 'fakefakefakefakefakefakefakefakefakefake' }));
   it('presignPut signs content-length and content-type', async () => {
     const u = new URL(await s3.presignPut(`${A}/s/image.jpg`, 'image/jpeg', 1234, 300));
     const signed = (u.searchParams.get('X-Amz-SignedHeaders') ?? '').split(';');
@@ -111,18 +110,33 @@ describe('S3Storage (offline signing, fake credentials)', () => {
     const u = new URL(await s3.presignGet(`${A}/s/image.jpg`, 3600));
     expect(u.searchParams.get('X-Amz-Expires')).toBe('3600');
   });
-  it('deletePrefix refuses an empty prefix', async () => {
-    await expect(s3.deletePrefix('')).rejects.toThrow();
+  const noChecksum = (u: URL) => [...u.searchParams.keys()].filter((k) => /checksum/i.test(k));
+  afterEach(() => vi.unstubAllEnvs());
+  it('presigned PUT carries no checksum params (factory client)', async () => {
+    expect(noChecksum(new URL(await s3.presignPut(`${A}/s/image.jpg`, 'image/jpeg', 1234, 300)))).toEqual([]);
+  });
+  it('presigned PUT carries no checksum params with the production default client', async () => {
+    vi.stubEnv('AWS_ACCESS_KEY_ID', 'AKIAFAKEFAKEFAKEFAKE');
+    vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'fakefakefakefakefakefakefakefakefakefake');
+    const prod = new S3Storage('test-bucket', 'ap-northeast-2');
+    const u = new URL(await prod.presignPut(`${A}/s/image.jpg`, 'image/jpeg', 1234, 300));
+    expect(noChecksum(u)).toEqual([]);
+    expect(u.searchParams.get('X-Amz-SignedHeaders')).toContain('content-length');
+  });
+  it('deletePrefix only accepts <uuid>/', async () => {
+    for (const bad of ['', 'a', 'a/', A, `${A}/x/`, `${A.slice(0, 35)}/`, `${A}/..`]) await expect(s3.deletePrefix(bad)).rejects.toThrow();
   });
 });
 
 describe('MemoryStorage', () => {
   it('deletePrefix removes only matching keys and returns the count', async () => {
     const m = new MemoryStorage();
-    for (const k of ['u1/a/image.jpg', 'u1/b/audio.m4a', 'u2/a/image.jpg']) m.objects.set(k, { body: Buffer.alloc(0), contentType: 'x' });
-    expect(await m.deletePrefix('u1/')).toBe(2);
-    expect([...m.objects.keys()]).toEqual(['u2/a/image.jpg']);
-    await m.delete(['u2/a/image.jpg', 'nope']);
+    for (const k of [`${A}/a/image.jpg`, `${A}/b/audio.m4a`, `${B}/a/image.jpg`]) m.objects.set(k, { body: Buffer.alloc(0), contentType: 'x' });
+    for (const bad of ['', 'u', 'u1/', A, `${A}/x/`]) await expect(m.deletePrefix(bad)).rejects.toThrow();
+    expect(m.objects.size).toBe(3);
+    expect(await m.deletePrefix(`${A}/`)).toBe(2);
+    expect([...m.objects.keys()]).toEqual([`${B}/a/image.jpg`]);
+    await m.delete([`${B}/a/image.jpg`, 'nope']);
     expect(m.objects.size).toBe(0);
   });
 });

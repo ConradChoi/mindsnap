@@ -1,8 +1,13 @@
-import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client, type S3ClientConfig } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import type { Storage } from './storage.js';
+import { assertUserPrefix, type Storage } from './storage.js';
 
 const DELETE_BATCH = 1000; // S3 DeleteObjects limit
+
+// WHEN_REQUIRED: the default (WHEN_SUPPORTED) bakes the CRC32 of an empty body into presigned PUT URLs, which makes real uploads fail with BadDigest.
+export function createS3Client(region: string, credentials?: S3ClientConfig['credentials']): S3Client {
+  return new S3Client({ region, requestChecksumCalculation: 'WHEN_REQUIRED', ...(credentials ? { credentials } : {}) });
+}
 
 export class S3Storage implements Storage {
   private readonly client: S3Client;
@@ -12,7 +17,7 @@ export class S3Storage implements Storage {
     region: string,
     client?: S3Client,
   ) {
-    this.client = client ?? new S3Client({ region });
+    this.client = client ?? createS3Client(region);
   }
 
   presignPut(key: string, contentType: string, contentLength: number, ttlSeconds: number): Promise<string> {
@@ -36,7 +41,7 @@ export class S3Storage implements Storage {
   }
 
   async deletePrefix(prefix: string): Promise<number> {
-    if (prefix === '') throw new Error('deletePrefix needs a non-empty prefix');
+    assertUserPrefix(prefix);
     let total = 0;
     let token: string | undefined;
     do {
