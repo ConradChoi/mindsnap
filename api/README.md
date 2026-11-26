@@ -56,6 +56,26 @@ AWS 자격은 서버(WAS)의 인스턴스 역할을 쓴다. 키를 파일·환�
 모두 DB 백업 창(03:38~04:08) 전에 끝난다. 서버가 슬롯 이후에 시작되면 그날 한 번 따라잡아 실행한다(재실행해도 안전).
 파일 삭제가 실패한 행은 남겨 두고 다음 날 다시 시도한다(로그에는 행 id만 남는다).
 
+## Supabase → 새 DB 이관 (전환일 1회)
+
+```bash
+# 값은 환경변수에 넣고, 스크립트에는 변수 "이름"만 넘긴다(값은 화면·로그에 나오지 않는다)
+export SUPABASE_DB_URL=...          # 원본 Supabase DB (읽기 전용 스냅숏 한 번)
+export TARGET_DB_ADMIN_URL=...      # 대상 DB 관리자 주소 (db:bootstrap·db:migrate 끝난 빈 DB)
+npm run migrate:supabase -- --source SUPABASE_DB_URL --target TARGET_DB_ADMIN_URL
+
+# 파일까지: Supabase Storage `media` 버킷 → S3 같은 키
+export SUPABASE_URL=https://<프로젝트>.supabase.co SUPABASE_SERVICE_ROLE_KEY=... MINDSNAP_S3_BUCKET=<버킷>
+npm run migrate:supabase -- --source SUPABASE_DB_URL --target TARGET_DB_ADMIN_URL --media
+# 변수 이름을 바꾸려면 --supabase-url / --service-key / --s3-bucket <변수 이름>
+```
+
+- 대상은 한 트랜잭션: `session_replication_role = replica`(프로필 생성·감정 분석 트리거가 행을 만들지 않음) 후 `mindsnap_service` 역할로 넣는다. 관리자 주소가 필요하다.
+- 대상에 회원·데이터가 하나라도 있으면 시작하지 않는다. 원본에 삭제·정지·익명 회원이 있으면 시작하지 않는다(계정별 결정 후 재실행).
+- 검증 후 커밋: 표별 건수, public 8개 표 체크섬(같은 열 순서, `sentiment_analysis.claimed_at` 제외), `auth.users`·`auth.identities`는 건수 + id 집합, `profiles` 수 = 회원 수, 외래키 고아 0. `--media`는 목록·`storage.objects`·S3 업로드 결과의 개수·바이트 합 대조. 하나라도 다르면 전체 롤백(출력은 표 이름과 숫자만).
+- 옮기는 회원 정보: id, 이메일, bcrypt 해시(빈 값은 null), 인증 시각, 생성·수정 시각, 메타데이터의 `display_name`만. 로그인 수단은 google·apple·email만(`provider_id` 그대로).
+- S3 업로드는 같은 키 덮어쓰기라, 실패 후 다시 실행해도 안전하다(DB는 롤백되어 비어 있다).
+
 ## 종료
 
 SIGTERM/SIGINT를 받으면 새 요청을 닫고, 예약 작업과 진행 중인 감정 분석 실행이 끝나기를 기다린 뒤 DB 연결을 닫는다.

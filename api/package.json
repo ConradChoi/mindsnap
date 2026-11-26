@@ -6,6 +6,7 @@
   "scripts": {
     "db:bootstrap": "npm run build && node dist/db/cli.js bootstrap",
     "db:migrate": "npm run build && node dist/db/cli.js migrate",
+    "migrate:supabase": "npm run build && node dist/scripts/migrate-from-supabase.js",
     "test": "vitest run",
     "build": "tsc && tsc -p tsconfig.scripts.json",
     "start": "node --max-old-space-size=128 dist/server.js"
