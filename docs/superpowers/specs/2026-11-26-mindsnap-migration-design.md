@@ -147,7 +147,7 @@
 
 ### 5-2. 구글
 - 구글 콘솔의 **같은 OAuth 클라이언트**를 쓴다(그래야 같은 `sub`이 나옴 — 구글 `sub`은 계정마다 고정이라 클라이언트가 바뀌어도 같지만, 동의 화면 재표시를 피하려고 같은 클라이언트 권장).
-- 리디렉트 주소에 `https://api.mindsnap.ylia.io/v1/auth/google/callback` 추가(대표가 구글 콘솔에서 직접, 또는 권한 위임).
+- 리디렉트 주소에 `https://api.mindsnap.ylia.io/v1/auth/oauth/google/callback` 추가(1차 구현에서 구글·애플 공통 경로로 정함, 애플은 `/v1/auth/oauth/apple/callback`)(대표가 구글 콘솔에서 직접, 또는 권한 위임).
 - 앱: 지금처럼 시스템 브라우저 → API 콜백 → 1회용 코드로 딥링크 `io.ylia.mindsnap://auth-callback?code=` → 앱이 PKCE로 토큰 교환. **딥링크 스킴은 그대로 유지**(앱 설정 변경 최소화).
 
 ### 5-3. 애플
@@ -316,3 +316,25 @@ ShapeTest 화면 Amplify 이전은 이 일정과 겹치지 않게 그 다음에 
 | Q8 | ~~안 쓰는 `SUPABASE_SERVICE_ROLE_KEY`~~ | **결정·실행(대표 2026-11-26): 지금 삭제** — Amplify 앱 환경변수에서 제거(나머지 2개 유지), main 재배포 job 40 | — |
 | Q9 | ~~문서 위치~~ | **결정(대표 2026-11-26): mindsnap 저장소** (`docs/superpowers/specs/`), ylia-ops엔 위치만 기록 | — |
 | Q10 | ~~전환 시간대~~ | **결정(대표 2026-11-26): 낮 시간** (DB 유지보수·백업 창 피함) | — |
+
+## 17. 진행 현황
+
+### 1차: 새 API(2026-11-27 완료, 병합 전)
+- 브랜치 `feat/api-foundation`(main `a7c17fe`에서 시작), 작업 폴더 `~/dev/service/mindsnap-api-foundation`. **push·main 병합은 대표 확인 후.**
+- `api/` 아래 Fastify API + DB 스키마(역할·RLS): 로그인(이메일 로그인·비밀번호 찾기, 구글·애플 PKCE), 기록·프로필·휴지통·성격검사·활동 기록 API, 사진·음성 서명 URL, 감정 분석 워커, 회원 탈퇴(애플 토큰 철회 포함), 일일 정리, 최소 버전 설정, Supabase 이관 스크립트.
+- 시험 245개 통과, `npm run build`·전체 타입 검사 통과, 운영 패키지 보안 경고 0. 단계마다 검토 + 브랜치 전체 최종 검토(보안·개인정보 포함) 후 수정 반영.
+- 설계와 달라진 점: 콜백 경로(5-2), 재사용된 로그인 코드는 400 `invalid_grant`, 사진 업로드는 지금 앱처럼 "업로드 → 기록 저장" 순서 허용(주인 없는 파일은 매일 03:25 정리), 휴지통 14일 지난 항목 영구 삭제(03:20, 파일 포함, 대표 보고 항목), 구글·애플이 인증 안 된 이메일을 주면 회원 이메일을 비워 둠.
+
+### 2차(앱 교체) 때 챙길 것
+- 회원 탈퇴 응답이 204(옛 200 `{success:true}`).
+- 기록 생성 뒤 앱이 `POST /v1/activity-log`를 직접 호출(API가 대신 기록하지 않음).
+- 비밀번호 찾기 링크 `/login?reset=true&token=…` 처리, 토큰 갱신 실패 시 다시 로그인(재시도 안 함).
+- 사진 PUT 때 발급받은 Content-Type을 그대로 보내야 함.
+
+### 3차(서버 설치·리허설·전환) 때 챙길 것
+- 구글·애플 콘솔에 `/v1/auth/oauth/{google,apple}/callback` 등록(대표와 함께).
+- WAS 역할 IAM에 media 버킷 `s3:ListBucket` 포함(정리 작업·탈퇴용), nginx가 `X-Forwarded-For` 덮어쓰기, 데이터 경로 속도 제한은 nginx.
+- 이관 리허설: Supabase Storage 목록 응답 모양, `.emptyFolderPlaceholder` 유무, 원본 역할의 RLS 우회 권한, 대상 관리자 계정의 `session_replication_role` 권한, 파일 없는 스냅 수.
+- 운영 메모리 실측(MemoryMax 192M), 주인 없는 파일 정리의 안전 한도(100개 넘고 20% 넘으면 중단) 운영 안내.
+- 남은 작은 정리(급하지 않음): 실패한 일일 작업 재시도 간격, 감정 분석 최종 저장의 점유 확인, 애플 토큰 철회 생략 시 경고, 개발용 시험 도구(vitest) 보안 경고는 주 버전 올릴 때.
+
