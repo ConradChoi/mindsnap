@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+
+describe('loadConfig', () => {
+  it('requires MINDSNAP_DATABASE_URL in production', () => {
+    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/MINDSNAP_DATABASE_URL/);
+  });
+
+  it('defaults allowed origins to the three known ones', () => {
+    const c = loadConfig({ NODE_ENV: 'test' });
+    expect(c.allowedOrigins).toEqual(['https://mindsnap.ylia.io', 'capacitor://localhost', 'https://localhost']);
+  });
+
+  it('overrides allowed origins (comma separated, trimmed)', () => {
+    const c = loadConfig({ NODE_ENV: 'test', MINDSNAP_ALLOWED_ORIGINS: 'https://a.test, https://b.test' });
+    expect(c.allowedOrigins).toEqual(['https://a.test', 'https://b.test']);
+  });
+
+  it('has the documented defaults', () => {
+    const c = loadConfig({ NODE_ENV: 'test' });
+    expect(c).toMatchObject({
+      host: '127.0.0.1',
+      port: 3200,
+      webOrigin: 'https://mindsnap.ylia.io',
+      nativeRedirect: 'io.ylia.mindsnap://auth-callback',
+      accessTtlSeconds: 3600,
+      refreshTtlDays: 60,
+      mail: { from: 'MindSnap <no-reply@ylia.io>' },
+      google: null,
+      apple: null,
+      googleNlKey: null,
+    });
+  });
+
+  it('builds google config only when id and secret are both set', () => {
+    expect(loadConfig({ NODE_ENV: 'test', MINDSNAP_GOOGLE_CLIENT_ID: 'id' }).google).toBeNull();
+    expect(loadConfig({ NODE_ENV: 'test', MINDSNAP_GOOGLE_CLIENT_ID: 'id', MINDSNAP_GOOGLE_CLIENT_SECRET: 's' }).google).toEqual({ clientId: 'id', clientSecret: 's' });
+  });
+
+  it('rejects an invalid port', () => {
+    expect(() => loadConfig({ NODE_ENV: 'test', MINDSNAP_PORT: 'abc' })).toThrow(/MINDSNAP_PORT/);
+  });
+});
