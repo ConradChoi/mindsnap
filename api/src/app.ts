@@ -2,16 +2,18 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import type { Config } from './config.js';
+import { registerAuth } from './http/auth.js';
 import { registerErrorHandlers } from './http/errors.js';
 import { loggerOptions, type LogOptions } from './http/logging.js';
 
 // Later tasks extend this with their own dependencies (storage, analyzer, providers, mailer).
-export type AppDeps = { config: Config; pool: pg.Pool; logger?: LogOptions };
+export type AppDeps = { config: Config; pool: pg.Pool; logger?: LogOptions; now?: () => Date };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: loggerOptions(deps.logger), bodyLimit: 1_048_576 });
   app.decorate('deps', deps);
   registerErrorHandlers(app);
+  registerAuth(app);
   // browser and native webviews call this API directly: only listed origins get CORS headers
   app.register(cors, {
     origin: deps.config.allowedOrigins,
