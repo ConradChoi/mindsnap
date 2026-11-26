@@ -79,8 +79,9 @@ npm run migrate:supabase -- --source SUPABASE_DB_URL --target TARGET_DB_ADMIN_UR
 
 ## 종료
 
-SIGTERM/SIGINT를 받으면 새 요청을 닫고, 예약 작업과 진행 중인 감정 분석 실행이 끝나기를 기다린 뒤 DB 연결을 닫는다.
-systemd `TimeoutStopSec`는 기본값(90초)이면 충분하다.
+SIGTERM/SIGINT를 받으면 새 요청을 닫고, 예약 작업과 진행 중인 감정 분석 실행이 끝나기를 **최대 20초** 기다린 뒤 DB 연결을 닫고(최대 5초) 프로세스를 끝낸다.
+20초 안에 끝나지 않은 일은 버린다: 감정 분석 행은 10분 뒤 다시 처리되고, 휴지통·파일 정리는 멱등이라 다음 실행이 이어서 한다.
+그래서 종료는 진행 중인 HTTP 요청(DB 문장 15초 제한) 시간을 더해도 1분 안에 끝난다. systemd `TimeoutStopSec`는 기본값(90초) 그대로 두면 되고, 줄이더라도 60초 아래로는 내리지 않는다.
 
 ## systemd 예시
 
