@@ -5,7 +5,7 @@ import { requireUser } from '../http/auth.js';
 import { authId, getRow, notFound, now, parse, type Row } from './rows.js';
 
 const testType = z.enum(['shape', 'enneagram', 'life_cycle']);
-const createBody = z.object({ test_type: testType, input: z.record(z.unknown()).default({}), result_key: z.string().min(1).max(200) }).strict();
+const createBody = z.object({ test_type: testType, input: z.record(z.string(), z.unknown()).default({}), result_key: z.string().min(1).max(200) }).strict();
 
 export function registerPersonalityRoutes(app: FastifyInstance): void {
   const pool = () => app.deps.pool;

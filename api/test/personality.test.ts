@@ -37,5 +37,11 @@ describe('personality', () => {
   it('rejects bad test types and missing keys', async () => {
     expect((await call('POST', '/v1/personality-results', c.tokenA, { test_type: 'mbti', result_key: 'k' })).statusCode).toBe(400);
     expect((await call('POST', '/v1/personality-results', c.tokenA, { test_type: 'shape' })).statusCode).toBe(400);
+    // input defaults to {} and must be an object (zod 4 record with string keys)
+    const noInput = await call('POST', '/v1/personality-results', c.tokenA, { test_type: 'shape', result_key: 'k' });
+    expect(noInput.statusCode).toBe(201);
+    expect(noInput.json().input).toEqual({});
+    const arr = await call('POST', '/v1/personality-results', c.tokenA, { test_type: 'shape', result_key: 'k', input: [1] });
+    expect(arr.json()).toEqual({ error: { code: 'validation', message: '입력값이 올바르지 않습니다.', field: 'input' } });
   });
 });

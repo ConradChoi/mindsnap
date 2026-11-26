@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { ZodTypeAny, z } from 'zod';
+import type { z } from 'zod';
 import type { Tx } from '../db/context.js';
 import { requireUser } from '../http/auth.js';
 import { sendError } from '../http/errors.js';
@@ -29,7 +29,7 @@ export function authId(req: FastifyRequest, reply: FastifyReply): { userId: stri
 }
 
 // zod parse; on failure sends 400 validation with the first offending field and returns null.
-export function parse<S extends ZodTypeAny>(schema: S, value: unknown, reply: FastifyReply): z.infer<S> | null {
+export function parse<S extends z.ZodType>(schema: S, value: unknown, reply: FastifyReply): z.infer<S> | null {
   const r = schema.safeParse(value ?? {});
   if (r.success) return r.data;
   const first = r.error.issues[0];

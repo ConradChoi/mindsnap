@@ -24,4 +24,15 @@ describe('activity log', () => {
     expect((await post(c.tokenA, { action: '', category: 'c' })).statusCode).toBe(400);
     expect((await post(c.tokenA, { action: 'a', category: 'c', details: { big: 'x'.repeat(9000) } })).statusCode).toBe(400);
   });
+
+  // pins the validation error body across the zod 3 -> 4 upgrade (the app reads code/field)
+  it('validation errors keep the { error: { code, message, field } } shape; details must be an object', async () => {
+    for (const details of [[1, 2], 'x', 5, null]) {
+      const r = await post(c.tokenA, { action: 'a', category: 'c', details });
+      expect(r.statusCode).toBe(400);
+      expect(r.json()).toEqual({ error: { code: 'validation', message: '입력값이 올바르지 않습니다.', field: 'details' } });
+    }
+    const strict = await post(c.tokenA, { action: 'a', category: 'c', nope: 1 });
+    expect(strict.json()).toEqual({ error: { code: 'validation', message: '입력값이 올바르지 않습니다.' } });
+  });
 });

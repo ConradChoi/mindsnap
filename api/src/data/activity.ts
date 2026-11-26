@@ -7,7 +7,7 @@ import { parse } from './rows.js';
 
 const MAX_DETAILS_BYTES = 8192;
 const body = z
-  .object({ action: z.string().min(1).max(100), category: z.string().min(1).max(100), details: z.record(z.unknown()).optional(), sessionId: z.string().max(200).optional() })
+  .object({ action: z.string().min(1).max(100), category: z.string().min(1).max(100), details: z.record(z.string(), z.unknown()).optional(), sessionId: z.string().max(200).optional() })
   .strict();
 
 // Best-effort client activity log (logUserActivity). user_agent comes from the request header, never from the body.
