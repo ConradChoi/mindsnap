@@ -6,6 +6,8 @@ import { disabledProvider } from './auth/oauth/provider.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
 import { SesMailer } from './mail/ses.js';
+import { disabledAnalyzer } from './sentiment/analyzer.js';
+import { GoogleNlAnalyzer } from './sentiment/google-nl.js';
 import { S3Storage } from './storage/s3.js';
 
 async function main(): Promise<void> {
@@ -16,7 +18,7 @@ async function main(): Promise<void> {
     google: config.google ? new GoogleProvider(config.google) : disabledProvider('google'),
     apple: config.apple ? new AppleProvider(config.apple) : disabledProvider('apple'),
   };
-  const app = buildApp({ config, pool, mailer: new SesMailer(new SESv2Client({ region: config.mail.region }), config.mail.from), storage: new S3Storage(config.s3.bucket, config.s3.region), providers, logger: { level: config.logLevel } });
+  const app = buildApp({ config, pool, mailer: new SesMailer(new SESv2Client({ region: config.mail.region }), config.mail.from), storage: new S3Storage(config.s3.bucket, config.s3.region), analyzer: config.googleNlKey ? new GoogleNlAnalyzer(config.googleNlKey) : disabledAnalyzer(), providers, logger: { level: config.logLevel } });
   app.addHook('onClose', async () => {
     await pool.end();
   });

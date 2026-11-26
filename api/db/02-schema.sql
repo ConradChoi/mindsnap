@@ -229,8 +229,10 @@ create table if not exists public.sentiment_analysis (
   error_message        text,
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now(),
+  claimed_at           timestamptz,  -- worker lease: set while a worker owns a pending row (never exposed by the API)
   unique (source_table, source_id)
 );
+alter table public.sentiment_analysis add column if not exists claimed_at timestamptz;
 create index if not exists sentiment_analysis_user_idx
   on public.sentiment_analysis (user_id, created_at desc);
 alter table public.sentiment_analysis enable row level security;

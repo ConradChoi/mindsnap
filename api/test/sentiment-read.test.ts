@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { disabledAnalyzer } from '../src/sentiment/analyzer.js';
 import { A, B, bearer, useDataApp } from './helpers/data.js';
 
-const c = useDataApp();
+const c = useDataApp({ analyzer: disabledAnalyzer() }); // rows must stay pending: no background worker
 const get = (token: string | null, qs = '') => c.app.inject({ url: `/v1/sentiment${qs}`, headers: token ? bearer(token) : {} });
 
 describe('sentiment read', () => {

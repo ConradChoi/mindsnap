@@ -8,7 +8,7 @@ import { registerOAuthRoutes } from './auth/oauth/routes.js';
 import { registerActivityRoutes } from './data/activity.js';
 import { registerPersonalityRoutes } from './data/personality.js';
 import { registerProfileRoutes } from './data/profile.js';
-import { registerRecordRoutes } from './data/records.js';
+import { onRecordCreated, registerRecordRoutes, type CreatedHook } from './data/records.js';
 import { registerSentimentRoutes } from './data/sentiment.js';
 import { registerTrashRoutes } from './data/trash.js';
 import { registerAuth } from './http/auth.js';
@@ -16,9 +16,10 @@ import { registerErrorHandlers } from './http/errors.js';
 import type { Mailer } from './mail/mailer.js';
 import { registerMediaRoutes } from './storage/routes.js';
 import type { Storage } from './storage/storage.js';
+import { createKicker } from './sentiment/worker.js';
+import type { SentimentAnalyzer } from './sentiment/analyzer.js';
 import { loggerOptions, type LogOptions } from './http/logging.js';
 
-// Later tasks extend this with their own dependencies (analyzer, ...).
 export type AppDeps = {
   config: Config;
   pool: pg.Pool;
@@ -26,6 +27,7 @@ export type AppDeps = {
   now?: () => Date;
   mailer: Mailer;
   storage: Storage;
+  analyzer: SentimentAnalyzer;
   resetMinMs?: number;
   providers: Record<ProviderName, OAuthProvider>;
 };
@@ -33,6 +35,11 @@ export type AppDeps = {
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: loggerOptions(deps.logger), bodyLimit: 1_048_576 });
   app.decorate('deps', deps);
+  app.decorate('recordCreatedHooks', [] as CreatedHook[]);
+  // new records are analyzed right after the response; the scheduler (Task 10) calls the same kick every minute
+  const kickSentiment = createKicker(deps.pool, deps.analyzer, app.log);
+  app.decorate('kickSentiment', kickSentiment);
+  onRecordCreated(app, () => kickSentiment());
   registerErrorHandlers(app);
   registerAuth(app);
   // browser and native webviews call this API directly: only listed origins get CORS headers
@@ -58,5 +65,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 declare module 'fastify' {
   interface FastifyInstance {
     deps: AppDeps;
+    kickSentiment: () => void;
   }
 }

@@ -14,15 +14,14 @@ const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).defa
 
 type Table = 'snaps' | 'mood_records' | 'remember_today';
 
-// Extension point for Task 8: the create handlers return the stored row; sentiment kicking is wired
-// by calling the hook after the transaction has committed (never inside it).
+// Per-app registry (stored on the FastifyInstance, never module-level): a hook registered on one app can only ever
+// run for that app's requests, with that app's deps. Hooks run after the creating transaction has committed.
 export type CreatedHook = (table: Table, row: Row, userId: string) => void | Promise<void>;
-const createdHooks: CreatedHook[] = [];
-export function onRecordCreated(hook: CreatedHook): void {
-  createdHooks.push(hook);
+export function onRecordCreated(app: FastifyInstance, hook: CreatedHook): void {
+  app.recordCreatedHooks.push(hook);
 }
-async function created(table: Table, row: Row, userId: string, req: FastifyRequest): Promise<void> {
-  for (const h of createdHooks) {
+async function created(app: FastifyInstance, table: Table, row: Row, userId: string, req: FastifyRequest): Promise<void> {
+  for (const h of app.recordCreatedHooks) {
     try {
       await h(table, row, userId);
     } catch (err) {
@@ -139,7 +138,7 @@ export function registerRecordRoutes(app: FastifyInstance): void {
       throw err;
     });
     if (!row) return sendError(reply, 'conflict', '이미 사용 중인 id 입니다.');
-    await created('snaps', row, userId, req);
+    await created(app, 'snaps', row, userId, req);
     return reply.code(201).send(row);
   });
 
@@ -173,7 +172,7 @@ export function registerRecordRoutes(app: FastifyInstance): void {
       );
       return r.rows[0].row;
     });
-    await created('mood_records', row, userId, req);
+    await created(app, 'mood_records', row, userId, req);
     return reply.code(201).send(row);
   });
 
@@ -192,7 +191,7 @@ export function registerRecordRoutes(app: FastifyInstance): void {
       );
       return r.rows[0].row;
     });
-    await created('remember_today', row, userId, req);
+    await created(app, 'remember_today', row, userId, req);
     return reply.code(201).send(row);
   });
 
@@ -209,4 +208,10 @@ export function registerRecordRoutes(app: FastifyInstance): void {
     });
     return row ?? notFound(reply);
   });
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    recordCreatedHooks: CreatedHook[];
+  }
 }

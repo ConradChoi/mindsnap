@@ -23,7 +23,7 @@ export function registerSentimentRoutes(app: FastifyInstance): void {
     if (!q) return reply;
     const r = await withUser(app.deps.pool, userId, (tx) =>
       tx.query<{ row: Row }>(
-        `select to_jsonb(t) as row from public.sentiment_analysis t
+        `select to_jsonb(t) - 'claimed_at' as row from public.sentiment_analysis t
          where t.user_id = $1
            and ($2::public.sentiment_source_table is null or t.source_table = $2)
            and ($3::uuid[] is null or t.source_id = any($3))
