@@ -139,12 +139,20 @@ describe('callback + token exchange', () => {
     expect(me.json().id).toBe(u[0].id);
   });
 
-  it('stores email_confirmed_at = null for an unverified email', async () => {
+  it('does not store an unverified provider email on the member (no squatting), and it does not block anyone', async () => {
     google.register('g-unverified', { providerId: 'g-sub-unv', email: 'unv@example.com', emailVerified: false });
     const r = await signIn('google', 'g-unverified');
     expect(r.error).toBeNull();
-    const u = (await t.adminPool.query("select email_confirmed_at from auth.users where email = 'unv@example.com'")).rows[0];
-    expect(u.email_confirmed_at).toBeNull();
+    const u = (await t.adminPool.query("select u.email, u.email_confirmed_at from auth.users u join auth.identities i on i.user_id = u.id where i.provider_id = 'g-sub-unv'")).rows[0];
+    expect(u).toEqual({ email: null, email_confirmed_at: null });
+    expect(await count("select count(*) as n from auth.users where lower(email) = 'unv@example.com'")).toBe(0);
+    // a later member who really owns the address is not refused
+    apple.register('a-owner-unv', { providerId: 'a-sub-unv', email: 'UNV@example.com', emailVerified: true });
+    expect((await signIn('apple', 'a-owner-unv')).error).toBeNull();
+    // and an unverified claim of an existing member's address is not refused either (it is simply not stored)
+    google.register('g-unverified-2', { providerId: 'g-sub-unv-2', email: 'unv@example.com', emailVerified: false });
+    expect((await signIn('google', 'g-unverified-2')).error).toBeNull();
+    expect(await count("select count(*) as n from auth.users where lower(email) = 'unv@example.com'")).toBe(1);
   });
 
   it('returns the same member for the same providerId and updates last_sign_in_at', async () => {
@@ -240,6 +248,38 @@ describe('callback + token exchange', () => {
     const s2 = await start('google', 'native');
     const denied = await app.inject({ method: 'GET', url: `/v1/auth/oauth/google/callback?state=${stateOf(s2.headers.location as string)}&error=access_denied` });
     expect(denied.headers.location).toBe(`${NATIVE_CB}?error=provider_error`);
+  });
+
+  it('redirects with error=provider_error (not a 500 JSON) when anything unexpected fails after the state was consumed; logs no message', async () => {
+    const lines: string[] = [];
+    const g = new FakeProvider('google');
+    // Postgres rejects a NUL byte in text: the user insert fails inside the transaction
+    g.register('g-db-fail', { providerId: 'g-sub-dbfail', email: 'nul\u0000secret@example.com', emailVerified: true });
+    const boom = new FakeProvider('google');
+    boom.exchange = async () => {
+      throw new Error('unexpected secret-detail');
+    };
+    for (const [prov, code] of [[g, 'g-db-fail'], [boom, 'any']] as const) {
+      const logged = makeApp({ pool: t.pool, providers: { google: prov, apple }, logger: { level: 'info', stream: { write: (m) => void lines.push(m) } } });
+      const s = await logged.inject({ method: 'GET', url: `/v1/auth/oauth/google/start?client=native&code_challenge=${pkce().challenge}`, remoteAddress: '10.8.0.1' });
+      const cb = await logged.inject({ method: 'GET', url: `/v1/auth/oauth/google/callback?state=${stateOf(s.headers.location as string)}&code=${code}` });
+      await logged.close();
+      expect(cb.statusCode).toBe(302);
+      expect(cb.headers.location).toBe(`${NATIVE_CB}?error=provider_error`);
+    }
+    const all = lines.join('\n');
+    expect(all).not.toContain('secret');
+    expect(all).toContain('"reason":"unexpected"');
+    expect(await count("select count(*) as n from auth.identities where provider_id = 'g-sub-dbfail'")).toBe(0);
+  });
+
+  it('logs the ProviderError reason (a fixed string) for a failed exchange', async () => {
+    const lines: string[] = [];
+    const logged = makeApp({ pool: t.pool, providers: { google: new FakeProvider('google'), apple }, logger: { level: 'info', stream: { write: (m) => void lines.push(m) } } });
+    const s = await logged.inject({ method: 'GET', url: `/v1/auth/oauth/google/start?client=web&code_challenge=${pkce().challenge}`, remoteAddress: '10.8.0.2' });
+    await logged.inject({ method: 'GET', url: `/v1/auth/oauth/google/callback?state=${stateOf(s.headers.location as string)}&code=nope` });
+    await logged.close();
+    expect(lines.join('\n')).toContain('"reason":"unknown code"');
   });
 
   it('sends native clients to the app deep link', async () => {

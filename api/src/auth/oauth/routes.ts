@@ -8,7 +8,7 @@ import { loadMe } from '../email-routes.js';
 import { rateKeyForIp, reserve } from '../rate-limit.js';
 import { sweepAuthCodes, sweepOauthStates } from '../sweep.js';
 import { issueTokens } from '../tokens.js';
-import { PROVIDER_NAMES, type ProviderIdentity, type ProviderName } from './provider.js';
+import { PROVIDER_NAMES, ProviderError, type ProviderIdentity, type ProviderName } from './provider.js';
 
 const STATE_TTL_MS = 10 * 60_000;
 const CODE_TTL_MS = 2 * 60_000;
@@ -114,7 +114,7 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
         try {
           identity = await app.deps.providers[name].exchange({ code: input.code, nonce: st.nonce, redirectUri: redirectUri(name) });
         } catch (err) {
-          req.log.warn({ provider: name, reason: err instanceof Error ? err.message : 'unknown' }, 'oauth exchange failed');
+          req.log.warn({ provider: name, ...failure(err) }, 'oauth exchange failed');
           return redirect(reply, st.client, { error: 'provider_error' });
         }
 
@@ -139,7 +139,10 @@ export function registerOAuthRoutes(app: FastifyInstance): void {
             req.log.info({ provider: name }, 'oauth sign-in refused: email belongs to another member');
             return redirect(reply, st.client, { error: 'email_in_use' });
           }
-          throw err;
+          // the state is already consumed: a JSON 500 would strand a native user in the browser, so send them back to the
+          // app/web page with provider_error (they simply start again)
+          req.log.error({ provider: name, ...failure(err) }, 'oauth sign-in failed');
+          return redirect(reply, st.client, { error: 'provider_error' });
         }
       },
     });
@@ -177,13 +180,16 @@ async function findOrCreateUser(tx: Tx, provider: ProviderName, id: ProviderIden
   );
   if (found.rows[0]) return found.rows[0].user_id;
 
-  if (id.email !== null) {
-    const taken = await tx.query('select 1 from auth.users where lower(email) = lower($1)', [id.email]);
+  // An address the provider has not verified is not stored on the member: otherwise anyone could claim someone else's
+  // address first and lock the real owner out (users_email_lower_key). The identity row keeps the provider's claim.
+  const email = id.email !== null && id.emailVerified ? id.email : null;
+  if (email !== null) {
+    const taken = await tx.query('select 1 from auth.users where lower(email) = lower($1)', [email]);
     if (taken.rowCount > 0) throw new EmailInUse();
   }
   const u = await tx.query<{ id: string }>('insert into auth.users (email, email_confirmed_at, created_at, updated_at) values ($1, $2, $3, $3) returning id', [
-    id.email,
-    id.email !== null && id.emailVerified ? at : null,
+    email,
+    email !== null ? at : null,
     at,
   ]);
   const userId = u.rows[0].id;
@@ -193,6 +199,13 @@ async function findOrCreateUser(tx: Tx, provider: ProviderName, id: ProviderIden
     [userId, provider, id.providerId, id.email, id.refreshToken ?? null, at],
   );
   return userId;
+}
+
+// ProviderError messages are fixed strings by contract; anything else (DB, bugs) may carry values, so only a SQLSTATE goes out
+function failure(err: unknown): { reason: string; code?: string } {
+  if (err instanceof ProviderError) return { reason: err.message };
+  const code = (err as { code?: unknown })?.code;
+  return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? { reason: 'unexpected', code } : { reason: 'unexpected' };
 }
 
 function challengeMatches(verifier: string, challenge: string): boolean {
