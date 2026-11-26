@@ -40,6 +40,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const databaseUrl = nonEmpty(env.MINDSNAP_DATABASE_URL) ?? (prod ? undefined : DEV_DATABASE_URL);
   if (!databaseUrl) throw new Error('MINDSNAP_DATABASE_URL is required in production');
 
+  // an empty bucket would sign URLs for no bucket: every upload/view would fail at runtime instead of at startup
+  const bucket = nonEmpty(env.MINDSNAP_S3_BUCKET) ?? '';
+  if (prod && !bucket) throw new Error('MINDSNAP_S3_BUCKET is required in production');
+
   const logLevel = env.MINDSNAP_LOG_LEVEL ?? 'info';
   if (!LOG_LEVELS.includes(logLevel)) throw new Error(`MINDSNAP_LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}`);
 
@@ -67,7 +71,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     accessTtlSeconds: 3600,
     refreshTtlDays: 60,
     mail: { from: env.MINDSNAP_MAIL_FROM ?? 'MindSnap <no-reply@ylia.io>', region: nonEmpty(env.MINDSNAP_SES_REGION) ?? 'ap-northeast-2' },
-    s3: { bucket: env.MINDSNAP_S3_BUCKET ?? '', region: env.MINDSNAP_AWS_REGION ?? 'ap-northeast-2' },
+    s3: { bucket, region: env.MINDSNAP_AWS_REGION ?? 'ap-northeast-2' },
     google: googleId && googleSecret ? { clientId: googleId, clientSecret: googleSecret } : null,
     apple: appleServices && appleTeam && appleKeyId && applePem ? { servicesId: appleServices, teamId: appleTeam, keyId: appleKeyId, privateKeyPem: applePem } : null,
     googleNlKey: nonEmpty(env.MINDSNAP_GOOGLE_NL_KEY) ?? null,

@@ -34,7 +34,7 @@ curl http://127.0.0.1:3200/healthz   # {"ok":true}
 | `MINDSNAP_API_ORIGIN` | `https://api.mindsnap.ylia.io` | 이 API의 공개 주소 (OAuth 콜백 계산용) |
 | `MINDSNAP_WEB_ORIGIN` | `https://mindsnap.ylia.io` | 웹 주소 |
 | `MINDSNAP_ALLOWED_ORIGINS` | 웹·앱 기본 3개 | CORS 허용 출처(쉼표 구분) |
-| `MINDSNAP_S3_BUCKET` | - | 사진·음성 버킷 |
+| `MINDSNAP_S3_BUCKET` | - | 사진·음성 버킷 (production 필수, 비어 있으면 시작하지 않음) |
 | `MINDSNAP_AWS_REGION` | `ap-northeast-2` | S3·SSM 리전 |
 | `MINDSNAP_SES_REGION` | `ap-northeast-2` | 메일 발송 리전 |
 | `MINDSNAP_MAIL_FROM` | 코드 기본값 | 발신자 표기 |
