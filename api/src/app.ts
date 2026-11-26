@@ -3,13 +3,23 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import type { Config } from './config.js';
 import { registerEmailAuthRoutes } from './auth/email-routes.js';
+import type { OAuthProvider, ProviderName } from './auth/oauth/provider.js';
+import { registerOAuthRoutes } from './auth/oauth/routes.js';
 import { registerAuth } from './http/auth.js';
 import { registerErrorHandlers } from './http/errors.js';
 import type { Mailer } from './mail/mailer.js';
 import { loggerOptions, type LogOptions } from './http/logging.js';
 
-// Later tasks extend this with their own dependencies (storage, analyzer, providers).
-export type AppDeps = { config: Config; pool: pg.Pool; logger?: LogOptions; now?: () => Date; mailer: Mailer; resetMinMs?: number };
+// Later tasks extend this with their own dependencies (storage, analyzer, ...).
+export type AppDeps = {
+  config: Config;
+  pool: pg.Pool;
+  logger?: LogOptions;
+  now?: () => Date;
+  mailer: Mailer;
+  resetMinMs?: number;
+  providers: Record<ProviderName, OAuthProvider>;
+};
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: loggerOptions(deps.logger), bodyLimit: 1_048_576 });
@@ -24,6 +34,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     maxAge: 600,
   });
   registerEmailAuthRoutes(app);
+  registerOAuthRoutes(app);
   app.get('/healthz', async () => ({ ok: true }));
   return app;
 }

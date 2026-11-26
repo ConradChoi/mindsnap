@@ -1,5 +1,8 @@
 import { SESv2Client } from '@aws-sdk/client-sesv2';
 import { buildApp } from './app.js';
+import { AppleProvider } from './auth/oauth/apple.js';
+import { GoogleProvider } from './auth/oauth/google.js';
+import { disabledProvider } from './auth/oauth/provider.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
 import { SesMailer } from './mail/ses.js';
@@ -7,7 +10,12 @@ import { SesMailer } from './mail/ses.js';
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const pool = createPool(config.databaseUrl);
-  const app = buildApp({ config, pool, mailer: new SesMailer(new SESv2Client({ region: config.mail.region }), config.mail.from), logger: { level: config.logLevel } });
+  // a provider without credentials stays registered but answers 503 on start
+  const providers = {
+    google: config.google ? new GoogleProvider(config.google) : disabledProvider('google'),
+    apple: config.apple ? new AppleProvider(config.apple) : disabledProvider('apple'),
+  };
+  const app = buildApp({ config, pool, mailer: new SesMailer(new SESv2Client({ region: config.mail.region }), config.mail.from), providers, logger: { level: config.logLevel } });
   app.addHook('onClose', async () => {
     await pool.end();
   });

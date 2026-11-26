@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { buildApp, type AppDeps } from '../../src/app.js';
+import { FakeProvider } from '../../src/auth/oauth/provider.js';
 import { MemoryMailer } from '../../src/mail/mailer.js';
 import { loadConfig, type Config } from '../../src/config.js';
 
@@ -14,6 +15,7 @@ export function makeApp(overrides: Partial<AppDeps> & { pool?: pg.Pool } = {}): 
     config: testConfig(),
     pool: overrides.pool ?? (undefined as unknown as pg.Pool),
     mailer: new MemoryMailer(),
+    providers: { google: new FakeProvider('google'), apple: new FakeProvider('apple') },
     ...overrides,
   };
   return buildApp(deps);

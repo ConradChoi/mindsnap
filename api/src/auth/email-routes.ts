@@ -23,9 +23,9 @@ const resetRequestBody = z.object({ email: z.string().email().max(254) });
 const resetConfirmBody = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{20,200}$/), newPassword });
 const refreshBody = z.object({ refreshToken: z.string().min(1).max(200) });
 
-type MeUser = { id: string; email: string | null; displayName: string | null; providers: string[] };
+export type MeUser = { id: string; email: string | null; displayName: string | null; providers: string[] };
 
-async function loadMe(tx: Tx, userId: string): Promise<MeUser | null> {
+export async function loadMe(tx: Tx, userId: string): Promise<MeUser | null> {
   const u = await tx.query<{ email: string | null }>('select email from auth.users where id = $1', [userId]);
   if (u.rowCount === 0) return null;
   const p = await tx.query<{ display_name: string | null }>('select display_name from public.profiles where id = $1', [userId]);

@@ -5,6 +5,8 @@ export type Config = {
   logLevel: string;
   allowedOrigins: string[];
   webOrigin: string;
+  /** public origin of this API; OAuth redirect URIs are `${apiOrigin}/v1/auth/oauth/<provider>/callback` */
+  apiOrigin: string;
   nativeRedirect: string;
   accessTtlSeconds: number;
   refreshTtlDays: number;
@@ -60,6 +62,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     logLevel,
     allowedOrigins: origins.length > 0 ? origins : [...DEFAULT_ALLOWED_ORIGINS],
     webOrigin: env.MINDSNAP_WEB_ORIGIN ?? 'https://mindsnap.ylia.io',
+    apiOrigin: nonEmpty(env.MINDSNAP_API_ORIGIN) ?? 'https://api.mindsnap.ylia.io',
     nativeRedirect: 'io.ylia.mindsnap://auth-callback',
     accessTtlSeconds: 3600,
     refreshTtlDays: 60,

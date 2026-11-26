@@ -30,13 +30,21 @@ export function safeErrSerializer(err: ErrLike): SafeErr {
 
 const SECRET_HEADERS = ['authorization'];
 
+type ReqLike = { method?: string; url?: string; ip?: string; socket?: { remotePort?: number } };
+
+// fastify's default req serializer logs the full url; OAuth callbacks carry `code`/`state` in the query, so it is dropped
+export function safeReqSerializer(req: ReqLike): Record<string, unknown> {
+  const url = typeof req?.url === 'string' ? req.url.split('?')[0] : undefined;
+  return { method: req?.method, url, remoteAddress: req?.ip, remotePort: req?.socket?.remotePort };
+}
+
 export function loggerOptions(opts: LogOptions | undefined): FastifyServerOptions['logger'] {
   if (!opts) return false;
   return {
     level: opts.level,
     ...(opts.stream ? { stream: opts.stream } : {}),
     // fastify's serializer type demands message/stack, which pg errors deliberately omit
-    serializers: { err: safeErrSerializer as never, error: safeErrSerializer as never },
+    serializers: { err: safeErrSerializer as never, error: safeErrSerializer as never, req: safeReqSerializer as never },
     redact: { paths: SECRET_HEADERS.flatMap((h) => [`req.headers["${h}"]`, `headers["${h}"]`]), remove: true },
   };
 }
