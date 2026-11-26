@@ -68,6 +68,15 @@ describe('schema port', () => {
     expect(r.rows[0]?.indexdef).toMatch(/\(created_at\) WHERE \(status = 'pending'::text\)/);
   });
 
+  it('every security definer function pins search_path to public, pg_temp', async () => {
+    const r = await t.adminPool.query(
+      `select n.nspname || '.' || p.proname as fn, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where p.prosecdef and n.nspname in ('public', 'auth') order by 1`,
+    );
+    expect(r.rows.map((x) => x.fn)).toEqual(['public.handle_new_user', 'public.notify_analyze_sentiment']);
+    for (const row of r.rows) expect(row.proconfig).toEqual(['search_path=public, pg_temp']);
+  });
+
   it('is idempotent when applied again', async () => {
     const { applyMigrations } = await import('../src/db/apply.js');
     await applyMigrations(t.adminUrl);

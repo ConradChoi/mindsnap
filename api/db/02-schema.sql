@@ -41,7 +41,7 @@ create trigger profiles_set_updated_at
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
-security definer set search_path = public
+security definer set search_path = public, pg_temp
 as $$
 begin
   insert into public.profiles (id, display_name)
@@ -252,7 +252,7 @@ create trigger sentiment_analysis_set_updated_at
 create or replace function public.notify_analyze_sentiment()
 returns trigger
 language plpgsql
-security definer set search_path = public
+security definer set search_path = public, pg_temp
 as $$
 declare
   v_source_table text;
