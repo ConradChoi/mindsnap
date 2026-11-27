@@ -86,7 +86,7 @@
 | 1-8 ✅ 11-27 | WEB nginx | `api.mindsnap.ylia.io` 서버 블록. `proxy_pass https://<WAS 사설 IP>:3300`, `proxy_ssl_verify on`, `proxy_set_header X-Forwarded-For $remote_addr`(덮어쓰기), 요청 제한(로그인·비밀번호 찾기 경로), 업로드 크기는 서명 URL 방식이라 기본값으로 충분. 인증서는 bara-edu와 같은 방식(설치 전 확인). `nginx -t` 후 reload | WEB에서 `curl https://api.mindsnap.ylia.io/healthz` | 블록 파일 삭제 후 reload |
 | 1-9 ✅ 11-27 | DNS(Route53 `ylia.io`) | `api.mindsnap.ylia.io` → WEB 고정 IP(A 레코드) | `dig` | 레코드 삭제 |
 | 1-10 ✅ 11-27 | 구글 클라우드 콘솔 [대표] | 기존 OAuth 클라이언트에 리디렉트 `https://api.mindsnap.ylia.io/v1/auth/oauth/google/callback` 추가. 클라이언트 비밀은 대표가 SSM에 직접 입력 | 웹·앱에서 로그인 시험(2번) | 리디렉트 삭제 |
-| 1-11 | 애플 개발자 콘솔 [대표] | Services ID의 Return URL에 `…/oauth/apple/callback` 추가. Sign in with Apple 키(.p8) 새로 만들기 → 대표가 SSM에 직접 입력. 키 ID·팀 ID(`498UXB6927`)는 api.env | 로그인 시험 | Return URL 삭제, 키 폐기 |
+| 1-11 ✅ 11-27 | 애플 개발자 콘솔 [대표] | Services ID의 Return URL에 `…/oauth/apple/callback` 추가. Sign in with Apple 키(.p8) 새로 만들기 → 대표가 SSM에 직접 입력. 키 ID·팀 ID(`498UXB6927`)는 api.env | 로그인 시험 | Return URL 삭제, 키 폐기 |
 | 1-12 | 애플 개인 메일 릴레이 [대표] | `ylia.io`(또는 `no-reply@ylia.io`)를 발신 도메인으로 등록 — 가리기 메일 회원(애플 3명)에게 안내 메일이 가게 | 등록 상태 | 등록 삭제 |
 | 1-13 | Google NL [대표] | 새 API 키 발급(Natural Language API만 허용) → SSM 직접 입력. 옛 키는 전환 뒤 폐기(옛 Supabase가 전환일까지 쓰므로) | 감정 분석 1건 처리 | 키 삭제 |
 
@@ -261,3 +261,7 @@ SSM 이름(설계 README 예시를 그대로 씀):
 | 11-27 13:3x | 구글 클라우드 콘솔(대표) | 변경(1-10) | 기존 OAuth 클라이언트 `MindSnap Web`(웹 애플리케이션, 이 프로젝트의 유일한 클라이언트)에 리디렉션 URI `https://api.mindsnap.ylia.io/v1/auth/oauth/google/callback` 추가(Supabase 주소 유지) |
 | 11-27 13:32 | SSM `/mindsnap/api/google-client-secret` | 생성(대표) | 대표가 콘솔에서 SecureString(`alias/aws/ssm`)으로 직접 입력(Claude는 이름·유형 칸만 채움). 확인: 35자, `GOCSPX-` 시작, 앞뒤 공백 없음 — 값 출력 없음 |
 | 11-27 13:3x | WAS `api.env`·`mindsnap-api` | 변경(1-10) | 백업 `api.env.bak-20261127-google` 후 `MINDSNAP_GOOGLE_CLIENT_ID`(공개값)·`MINDSNAP_GOOGLE_CLIENT_SECRET_PARAM` 추가, 재시작 active·경고/오류 0. 공개 주소 구글 시작 → 302 `accounts.google.com`, client_id·redirect_uri 일치, 구글 화면이 `redirect_uri_mismatch` 없이 로그인 화면 표시(등록 확인). 실제 로그인 끝까지는 리허설에서 |
+| 11-27 13:4x | 애플 개발자 콘솔(대표) | 변경(1-11) | 기존 Services ID `io.ylia.mindsnap.web`(MindSnap Web Login, Primary App ID `io.ylia.mindsnap`)에 도메인 `api.mindsnap.ylia.io`·Return URL `https://api.mindsnap.ylia.io/v1/auth/oauth/apple/callback` 추가. 저장 후 목록에서 Supabase 도메인·Return URL 유지 확인. App ID 설정은 안 바꿈 |
+| 11-27 13:5x | 애플 개발자 콘솔(대표) | 생성(1-11) | Sign in with Apple 키 새로 생성(Key ID `25V2L5T2YL`, Primary App ID MindSnap). .p8는 대표만 보관 |
+| 11-27 13:5x | SSM `/mindsnap/api/apple-private-key` | 생성(대표) | 대표가 SecureString(표준 계층)으로 직접 입력(Claude는 이름·유형 칸만 채움). 확인: 257자·6줄, `BEGIN/END PRIVATE KEY` 표시 있음 — 값 출력 없음 |
+| 11-27 13:5x | WAS `api.env`·`mindsnap-api` | 변경(1-11) | 백업 `api.env.bak-20261127-apple` 후 `MINDSNAP_APPLE_SERVICES_ID=io.ylia.mindsnap.web`·`MINDSNAP_APPLE_TEAM_ID=498UXB6927`·`MINDSNAP_APPLE_KEY_ID=25V2L5T2YL`·`MINDSNAP_APPLE_PRIVATE_KEY_PARAM` 추가(root 0600 유지), 재시작 active·오류 0. 공개 주소 애플 시작 → 302 `appleid.apple.com`, client_id·redirect_uri 일치, 애플 화면이 오류 없이 "MindSnap에 로그인" 표시(Return URL 등록 확인). .p8 키로 서명하는 토큰 교환은 실제 로그인 때만 쓰이므로 리허설에서 확인 |
