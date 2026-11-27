@@ -71,3 +71,17 @@ export function createLocalSessionStore(storage: Pick<Storage, 'getItem' | 'setI
     subscribe: n.subscribe,
   };
 }
+
+// 이전 인증 라이브러리(sb- 접두사)가 남긴 localStorage 키(sb-<ref>-auth-token, ...-code-verifier)를 지운다.
+export function removeLegacyKeys(storage: Pick<Storage, 'length' | 'key' | 'removeItem'>): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith('sb-')) keys.push(k);
+    }
+    keys.forEach((k) => storage.removeItem(k));
+  } catch {
+    // 저장소를 못 쓰는 환경은 무시한다.
+  }
+}

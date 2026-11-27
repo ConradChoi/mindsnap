@@ -34,5 +34,7 @@ export async function fetchAppConfig(client: ApiClient): Promise<AppConfig | nul
 
 export function needsUpdate(config: AppConfig | null, platform: AppPlatform, current: string): boolean {
   if (!config || platform === 'web') return false;
+  // 스토어 주소가 비어 있으면 눌러도 갈 곳이 없으므로 막지 않는다.
+  if (!config.storeUrls[platform].trim()) return false;
   return isVersionLower(current, config.minVersion[platform]);
 }

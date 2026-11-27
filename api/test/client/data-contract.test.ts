@@ -108,6 +108,25 @@ describe('data service contract', () => {
     expect(log.rows[0].details).toMatchObject({ snapId: snap.id, hasImage: true, hasAudio: false });
   });
 
+  it('audio MIME with codecs parameter is normalised in both requests', async () => {
+    const u = await member();
+    await useUser(u);
+    const snap = await createSnap({ userId: u.id, title: 'a', audioFile: new Blob(['abc'], { type: 'Audio/WebM;codecs=opus' }) });
+    const uploadReq = apiCalls.find((c) => c.url.endsWith('/v1/media/upload-url'))!;
+    expect(uploadReq.body).toMatchObject({ kind: 'audio', contentType: 'audio/webm' });
+    expect(puts[0]!.headers['content-type']).toBe('audio/webm');
+    const row = (await t.adminPool.query('select audio_path from public.snaps where id = $1', [snap.id])).rows[0];
+    expect(row.audio_path).toBe(`${u.id}/${snap.id}/audio.webm`);
+  });
+
+  it('audio/aac saves with .aac', async () => {
+    const u = await member();
+    await useUser(u);
+    const snap = await createSnap({ userId: u.id, title: 'a', audioFile: new Blob(['abc'], { type: 'audio/aac' }) });
+    const row = (await t.adminPool.query('select audio_path from public.snaps where id = $1', [snap.id])).rows[0];
+    expect(row.audio_path).toBe(`${u.id}/${snap.id}/audio.aac`);
+  });
+
   it('upload failure throws', async () => {
     const u = await member();
     await useUser(u);

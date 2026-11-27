@@ -14,7 +14,9 @@ export const uploadSnapMedia = async (
   file: File | Blob
 ): Promise<string> => {
   // 업로드 URL 요청과 PUT에 같은 값을 써야 한다(서명에 포함되어 있어 다르면 S3가 거절한다).
-  const contentType = file.type || (kind === 'image' ? 'image/jpeg' : 'audio/webm')
+  // 브라우저가 붙이는 파라미터(예: audio/webm;codecs=opus)는 API가 허용하지 않으므로 떼어 낸다.
+  const baseType = (file.type || '').split(';')[0].trim().toLowerCase()
+  const contentType = baseType || (kind === 'image' ? 'image/jpeg' : 'audio/webm')
   const { url, path } = await getApi().request<{ url: string; path: string }>('POST', '/v1/media/upload-url', {
     body: { snapId, kind, contentType, size: file.size },
   })

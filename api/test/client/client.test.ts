@@ -137,6 +137,22 @@ describe('api client', () => {
     expect(api.store.get()).toBeNull();
   });
 
+  it('refused refresh keeps a session another tab saved meanwhile and retries with it', async () => {
+    let api!: ReturnType<typeof mk>;
+    const { f, calls } = fakeFetch((c) => {
+      if (c.url.endsWith('/v1/auth/refresh')) {
+        // another tab refreshed first and saved its tokens; our (stale) refresh token is refused
+        api.store.set({ accessToken: 'tab2-access', refreshToken: 'tab2-refresh', expiresAt: '2031-01-01T00:00:00Z', user });
+        return json(401, { error: { code: 'unauthenticated', message: 'x' } });
+      }
+      return c.auth === 'Bearer tab2-access' ? json(200, { ok: 1 }) : json(401, { error: { code: 'unauthenticated', message: 'x' } });
+    });
+    api = mk(f, session());
+    await expect(api.request('GET', '/v1/me')).resolves.toEqual({ ok: 1 });
+    expect(api.store.get()?.refreshToken).toBe('tab2-refresh');
+    expect(calls.map((c) => c.auth)).toEqual(['Bearer old-access', null, 'Bearer tab2-access']);
+  });
+
   it('late 401 after another request refreshed retries without a second refresh', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => { release = r; });

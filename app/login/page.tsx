@@ -97,7 +97,7 @@ function LoginContent() {
           router.push('/')
         }, 1000)
       }
-    } catch (error) {
+    } catch {
       setError('오류가 발생했습니다. 다시 시도해주세요.')
     } finally {
       setIsLoading(false)
@@ -326,43 +326,41 @@ function LoginContent() {
               </Button>
 
               {/* 자동로그인 및 찾기 링크 */}
-              {(
-                <div className="flex items-center justify-between text-sm">
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="autoLogin"
-                      checked={autoLogin}
-                      onCheckedChange={(checked) => setAutoLogin(checked as boolean)}
-                    />
-                    <label htmlFor="autoLogin" className="text-muted-foreground cursor-pointer">
-                      자동로그인
-                    </label>
-                  </div>
-                  <div className="flex items-center space-x-4">
-                    <button
-                      type="button"
-                      className="text-muted-foreground hover:text-foreground transition-colors"
-                      onClick={() => {
-                        setModalMode('email-find')
-                        setIsEmailFindModalOpen(true)
-                      }}
-                    >
-                      이메일 찾기
-                    </button>
-                    <span className="text-muted-foreground">|</span>
-                    <button
-                      type="button"
-                      className="text-muted-foreground hover:text-foreground transition-colors"
-                      onClick={() => {
-                        setModalMode('password-reset')
-                        setIsEmailFindModalOpen(true)
-                      }}
-                    >
-                      비밀번호 찾기
-                    </button>
-                  </div>
+              <div className="flex items-center justify-between text-sm">
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="autoLogin"
+                    checked={autoLogin}
+                    onCheckedChange={(checked) => setAutoLogin(checked as boolean)}
+                  />
+                  <label htmlFor="autoLogin" className="text-muted-foreground cursor-pointer">
+                    자동로그인
+                  </label>
                 </div>
-              )}
+                <div className="flex items-center space-x-4">
+                  <button
+                    type="button"
+                    className="text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => {
+                      setModalMode('email-find')
+                      setIsEmailFindModalOpen(true)
+                    }}
+                  >
+                    이메일 찾기
+                  </button>
+                  <span className="text-muted-foreground">|</span>
+                  <button
+                    type="button"
+                    className="text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => {
+                      setModalMode('password-reset')
+                      setIsEmailFindModalOpen(true)
+                    }}
+                  >
+                    비밀번호 찾기
+                  </button>
+                </div>
+              </div>
 
             </form>
             </>

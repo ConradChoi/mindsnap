@@ -50,7 +50,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const api = getApi()
     const unsubscribe = subscribeToAuthChanges((me) => {
       if (cancelled) return
-      setUser(toAppUser(me))
+      const next = toAppUser(me)
+      // 토큰 갱신만으로 새 객체가 만들어져 화면이 다시 불러오지 않도록, 내용이 바뀐 때만 갱신한다.
+      setUser((prev) =>
+        prev && next && prev.uid === next.uid && prev.email === next.email && prev.displayName === next.displayName
+          ? prev
+          : next
+      )
     })
 
     const finish = () => {

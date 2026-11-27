@@ -70,6 +70,9 @@ export function createApiClient(opts: { baseUrl: string; fetch: typeof fetch; st
     const p = (async () => {
       const res = await send('POST', '/v1/auth/refresh', { body: { refreshToken: current.refreshToken } }, null);
       if (res.status === 400 || res.status === 401 || res.status === 403) {
+        // 다른 탭이 같은 갱신 토큰으로 먼저 갱신해 새 세션을 저장했다면 그 세션을 지우지 않는다.
+        const other = store.get();
+        if (other && other.refreshToken !== current.refreshToken) return true;
         store.set(null);
         return false;
       }

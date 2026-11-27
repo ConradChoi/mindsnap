@@ -52,6 +52,12 @@ describe('needsUpdate', () => {
     expect(needsUpdate(cfg('1.2'), 'ios', '1.2')).toBe(false);
     expect(needsUpdate(cfg('1.0', '2.0'), 'android', '1.9')).toBe(true);
   });
+  it('never blocks when the store URL for the platform is empty', () => {
+    const c = cfg('9.9', '9.9');
+    expect(needsUpdate({ ...c, storeUrls: { ios: '', android: c.storeUrls.android } }, 'ios', '1.0')).toBe(false);
+    expect(needsUpdate({ ...c, storeUrls: { ios: c.storeUrls.ios, android: '  ' } }, 'android', '1.0')).toBe(false);
+    expect(needsUpdate(c, 'ios', '1.0')).toBe(true);
+  });
   it('fails open on malformed versions', () => {
     expect(needsUpdate(cfg('abc'), 'ios', '1.0')).toBe(false);
     expect(needsUpdate(cfg('1.2'), 'ios', '')).toBe(false);

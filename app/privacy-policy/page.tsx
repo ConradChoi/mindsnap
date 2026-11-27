@@ -36,7 +36,7 @@ const OVERSEAS = {
 // 활동 기록 보관기간 — 실제 자동 삭제 배치가 적용된 기간과 일치해야 한다.
 const ACTIVITY_LOG_RETENTION = '1년'
 
-// 휴지통(소프트 삭제) 보관기간 — lib/data-service.ts의 TRASH_RETENTION_DAYS와 동일해야 한다.
+// 휴지통(소프트 삭제) 보관기간 — api/src/data/trash.ts의 TRASH_RETENTION_DAYS와 동일해야 한다.
 const TRASH_RETENTION = '14일'
 
 export const metadata: Metadata = {
@@ -156,9 +156,7 @@ export default function PrivacyPolicyPage() {
               ]}
             />
             <p className="text-foreground/90">
-              회사는 이용자의 <strong>IP 주소를 수집·저장하지 않습니다.</strong> 다만 웹 접속 과정에서 호스팅
-              사업자(Amazon Web Services)가 서비스 제공 및 보안 목적으로 접속 기록(IP 주소 포함)을 자체적으로 처리할 수
-              있습니다.
+              서비스 서버는 보안 및 오류 대응을 위해 접속 기록(IP 주소, 접속 시각, 요청 정보)을 자동으로 남기며, 보관 기간이 지나면 삭제합니다.
             </p>
             <p>
               회사는 광고 식별자(ADID/IDFA)를 수집하지 않으며, 광고 SDK나 제3자 분석 도구(Google Analytics, Firebase

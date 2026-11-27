@@ -19,7 +19,8 @@ interface MobileShellProps {
 // 로그인 없이 접근할 수 있는 경로.
 // 개인정보처리방침은 App Store/Google Play 심사와 법령(개인정보 보호법 제30조: 정보주체가 언제든지
 // 쉽게 확인할 수 있도록 공개)상 비로그인 상태에서도 반드시 열람 가능해야 하므로 예외로 둔다.
-const PUBLIC_PATHS = ['/login', '/privacy-policy']
+// /auth/callback은 웹 소셜 로그인 복귀 화면으로, 코드 교환이 끝나기 전에는 비로그인 상태다.
+const PUBLIC_PATHS = ['/login', '/privacy-policy', '/auth/callback']
 
 // Capacitor 정적 빌드(output: 'export')에서는 경로 끝에 슬래시가 붙는 경우가 있어 비교 전에 정규화한다.
 const normalizePath = (path: string) => (path !== '/' && path.endsWith('/') ? path.slice(0, -1) : path)
@@ -164,7 +165,7 @@ const MobileShell: React.FC<MobileShellProps> = ({ children }) => {
   // (min-h-dvh 기반 중앙 정렬 레이아웃)가 작은 화면에서 넘칠 때도 스크롤 가능하도록
   // 감싸준다. 다른 두 분기(메인 셸, 공개 경로)와 동일하게 bg-background + 상하 안전영역도
   // 맞춰준다 — 노치 기기에서 하단 버튼/약관 체크박스가 홈 인디케이터와 겹치지 않게 한다.
-  if (normalizePath(pathname) === '/login') {
+  if (normalizePath(pathname) === '/login' || normalizePath(pathname) === '/auth/callback') {
     return (
       <div className="h-dvh bg-background overflow-y-auto overscroll-contain pt-safe-top pb-safe-bottom">
         {children}

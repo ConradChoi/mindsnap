@@ -1,5 +1,5 @@
 import { createApiClient, type ApiClient } from './client';
-import { createLocalSessionStore, createMemorySessionStore } from './session';
+import { createLocalSessionStore, createMemorySessionStore, removeLegacyKeys } from './session';
 
 const DEFAULT_API_URL = 'https://api.mindsnap.ylia.io';
 
@@ -16,6 +16,13 @@ let instance: ApiClient | null = null;
 export function getApi(): ApiClient {
   if (instance) return instance;
   const hasWindow = typeof window !== 'undefined';
+  if (hasWindow) {
+    try {
+      removeLegacyKeys(window.localStorage);
+    } catch {
+      // ignore
+    }
+  }
   const client = createApiClient({
     baseUrl: API_BASE_URL,
     fetch: globalThis.fetch.bind(globalThis),
