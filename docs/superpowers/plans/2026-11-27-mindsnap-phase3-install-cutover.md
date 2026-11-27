@@ -76,8 +76,8 @@
 
 | # | 대상 | 할 일 | 확인 | 되돌리기 |
 |---|---|---|---|---|
-| 1-1 | WAS(읽기만) | `free -m`, `ss -tlnp`, Node 버전, 디스크 | 3300 비어 있음, available 메모리 기록 | — |
-| 1-2 | ylia-pg-01 | DB `mindsnap` 만들기 → `db:bootstrap`(역할 4개) → `db:migrate`. 앱 역할(`mindsnap_app`) 비밀번호는 WAS에서 무작위로 만들고 값은 출력하지 않음. 파라미터 변경·재부팅 없음 | 앱 역할로 로그인, 표 목록 | `drop database mindsnap`, 역할 삭제 |
+| 1-1 ✅ 11-27 | WAS(읽기만) | `free -m`, `ss -tlnp`, Node 버전, 디스크 | 3300 비어 있음, available 메모리 기록 | — |
+| 1-2 ✅ 11-27 | ylia-pg-01 | DB `mindsnap` 만들기 → `db:bootstrap`(역할 4개) → `db:migrate`. 앱 역할(`mindsnap_app`) 비밀번호는 WAS에서 무작위로 만들고 값은 출력하지 않음. 파라미터 변경·재부팅 없음 | 앱 역할로 로그인, 표 목록 | `drop database mindsnap`, 역할 삭제 |
 | 1-3 | SSM | SecureString 5개(아래 표). DB 주소는 Claude가 WAS에서 파일로 넣고 파일을 바로 지움. 끝 줄바꿈 없게 | 길이만 확인 | 파라미터 삭제 |
 | 1-4 | S3 | 비공개 버킷(예: `ylia-mindsnap-media`, 서울): 퍼블릭 차단 4개 on, SSE-S3, 버전 관리 off, CORS(PUT·GET, 헤더 `Content-Type`, 출처 `https://mindsnap.ylia.io`·`capacitor://localhost`·`https://localhost`) | 설정 조회 | 빈 버킷 삭제 |
 | 1-5 | IAM `ylia-was-role` | 인라인 정책 `mindsnap-api` 추가. 이 버킷만 Get/Put/DeleteObject + ListBucket, `ses:SendEmail`(발신 `ylia.io` 신원), `ssm:GetParameter`(`/mindsnap/api/*`) + `kms:Decrypt`(aws/ssm). bara-edu 정책은 건드리지 않음 | WAS에서 SDK로 읽기(길이만) | 정책 삭제 |
@@ -89,6 +89,9 @@
 | 1-11 | 애플 개발자 콘솔 [대표] | Services ID의 Return URL에 `…/oauth/apple/callback` 추가. Sign in with Apple 키(.p8) 새로 만들기 → 대표가 SSM에 직접 입력. 키 ID·팀 ID(`498UXB6927`)는 api.env | 로그인 시험 | Return URL 삭제, 키 폐기 |
 | 1-12 | 애플 개인 메일 릴레이 [대표] | `ylia.io`(또는 `no-reply@ylia.io`)를 발신 도메인으로 등록 — 가리기 메일 회원(애플 3명)에게 안내 메일이 가게 | 등록 상태 | 등록 삭제 |
 | 1-13 | Google NL [대표] | 새 API 키 발급(Natural Language API만 허용) → SSM 직접 입력. 옛 키는 전환 뒤 폐기(옛 Supabase가 전환일까지 쓰므로) | 감정 분석 1건 처리 | 키 삭제 |
+
+- 묶음 만들 때 주의(11-27 실제로 겪음): Mac에서 `tar`로 묶을 때는 `COPYFILE_DISABLE=1 tar czf …`로 `._*` 파일을 빼고, 풀고 나서 `find . -name '._*'`가 0인지 본다. 코드도 이제 `NN-이름.sql` 파일만 읽는다(`schemaFiles`).
+- WAS `~/mindsnap-ops/master.json`(관리자 비밀, 0600)은 리허설·전환 이관에 다시 쓰므로 전환일 작업이 끝나면 삭제하고 기록한다(bara-edu와 같음).
 
 SSM 이름(설계 README 예시를 그대로 씀):
 
@@ -240,3 +243,8 @@ SSM 이름(설계 README 예시를 그대로 씀):
 | 일시(KST) | 대상 | 작업 종류 | 조회·변경 범위 |
 |---|---|---|---|
 | 11-27 12:37 | WAS `YLIA_WAS_01` | 조회(1-1) | `free -m`: available 926MB, 스왑 333MB 사용. 3000번대 열린 포트는 3000(ShapeTest Java)·3200(bara-edu, 사설 IP `172.31.40.191`)뿐 → 3300 비어 있음. Node v22.23.2, 디스크 / 28G 중 21G 여유(28%). `bara-edu-api` active. `/app`에 bara-edu·shapetest, `mindsnap` 계정 없음. 변경 없음 |
+| 11-27 12:45 | WAS `~/mindsnap-ops` | 배치 | API 묶음 `fcfef3a`(dist·db·package 파일, `npm ci --omit=dev`), bara-edu용 RDS CA 복사. 접속 정보 파일 0600 |
+| 11-27 12:46 | Secrets Manager → WAS | 조회 | RDS 관리자 비밀(`rds!db-…`)을 Mac에서 읽어 화면 출력 없이 WAS `~/mindsnap-ops/master.json`(0600)로 바로 저장. 키 이름(username·password)만 확인 |
+| 11-27 12:46 | ylia-pg-01 | 변경(1-2) | DB `mindsnap` 생성, `db:bootstrap`(역할 `mindsnap_service`·`mindsnap_authenticated`·`mindsnap_app`, 관리자에 set 권한) 완료. 이어진 `db:migrate`가 08P01로 실패 — 원인: Mac `tar`가 넣은 `._*.sql` 메타데이터 파일이 먼저 실행됨(스키마는 하나도 적용 안 됨) |
+| 11-27 12:47 | ylia-pg-01 `mindsnap` | 변경(1-2) | `._*` 파일 삭제 후 빈 DB 확인(표 0개)하고 재개: bootstrap(앱 역할 비밀번호 새로 생성 — 32바이트 무작위, 출력 없음, WAS `~/mindsnap-ops/app-db-mindsnap.url` 0600에만 저장) → migrate 완료. `mindsnap_app` 로그인 확인, 표 15개(public 8 + auth 7) |
+| 11-27 12:48 | ylia-pg-01 | 조회 | 접속 권한: `mindsnap`에는 `mindsnap_app`·관리자만 접속 가능, `bara_edu_app`·`shpts_*`는 불가. DB 크기 mindsnap 8.8MB(빈 스키마). 다른 DB 변경 없음 |
