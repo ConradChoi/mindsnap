@@ -79,7 +79,7 @@
 | 1-1 ✅ 11-27 | WAS(읽기만) | `free -m`, `ss -tlnp`, Node 버전, 디스크 | 3300 비어 있음, available 메모리 기록 | — |
 | 1-2 ✅ 11-27 | ylia-pg-01 | DB `mindsnap` 만들기 → `db:bootstrap`(역할 4개) → `db:migrate`. 앱 역할(`mindsnap_app`) 비밀번호는 WAS에서 무작위로 만들고 값은 출력하지 않음. 파라미터 변경·재부팅 없음 | 앱 역할로 로그인, 표 목록 | `drop database mindsnap`, 역할 삭제 |
 | 1-3 ✅ 11-27(DB 주소만, 나머지 3개는 1-10·1-11·1-13에서 대표 입력) | SSM | SecureString 5개(아래 표). DB 주소는 Claude가 WAS에서 파일로 넣고 파일을 바로 지움. 끝 줄바꿈 없게 | 길이만 확인 | 파라미터 삭제 |
-| 1-4 | S3 | 비공개 버킷(예: `ylia-mindsnap-media`, 서울): 퍼블릭 차단 4개 on, SSE-S3, 버전 관리 off, CORS(PUT·GET, 헤더 `Content-Type`, 출처 `https://mindsnap.ylia.io`·`capacitor://localhost`·`https://localhost`) | 설정 조회 | 빈 버킷 삭제 |
+| 1-4 ✅ 11-27 | S3 | 비공개 버킷(예: `ylia-mindsnap-media`, 서울): 퍼블릭 차단 4개 on, SSE-S3, 버전 관리 off, CORS(PUT·GET, 헤더 `Content-Type`, 출처 `https://mindsnap.ylia.io`·`capacitor://localhost`·`https://localhost`) | 설정 조회 | 빈 버킷 삭제 |
 | 1-5 | IAM `ylia-was-role` | 인라인 정책 `mindsnap-api` 추가. 이 버킷만 Get/Put/DeleteObject + ListBucket, `ses:SendEmail`(발신 `ylia.io` 신원), `ssm:GetParameter`(`/mindsnap/api/*`) + `kms:Decrypt`(aws/ssm). bara-edu 정책은 건드리지 않음 | WAS에서 SDK로 읽기(길이만) | 정책 삭제 |
 | 1-6 | WAS | 내부 TLS 인증서. SAN은 WAS 사설 IP. bara-edu와 같은 방식(사설 CA 또는 고정). 개인키는 `mindsnap` 계정만 읽음 | `openssl x509 -noout -subject -ext subjectAltName` | 파일 삭제 |
 | 1-7 | WAS | 실행 계정 `mindsnap`, `/app/mindsnap/releases/<커밋>` + `current` 링크, `/app/mindsnap/shared/api.env`(root 0600, 비밀값 없음 — `*_PARAM` 이름, 버킷, 포트 3300, 사설 IP, 믿는 프록시 = WEB 사설 IP, TLS 경로, 스토어 URL 2개). systemd `mindsnap-api`: `MemoryMax=192M`, `Restart=always`, `--max-old-space-size=128` | `systemctl status`, 시작 로그에 평문 경고 없음, WAS에서 `curl --cacert … https://<사설IP>:3300/healthz` | `systemctl disable --now`, 폴더 삭제 |
@@ -122,7 +122,7 @@ SSM 이름(설계 README 예시를 그대로 씀):
      - 파일 없는 스냅 수
 3. **웹 확인(추천: 대표 Mac에서 로컬 실행)**
    - `feat/app-cutover`를 로컬에서 `npm run build && npm start`(localhost:3000)로 띄운다.
-   - 리허설 동안만 API의 `MINDSNAP_WEB_ORIGIN`·`MINDSNAP_ALLOWED_ORIGINS`에 `http://localhost:3000`을 넣는다. 끝나면 되돌린다.
+   - 리허설 동안만 API의 `MINDSNAP_WEB_ORIGIN`·`MINDSNAP_ALLOWED_ORIGINS`와 **S3 버킷 CORS 출처**에 `http://localhost:3000`을 넣는다(브라우저가 S3로 직접 사진을 올리므로). 끝나면 둘 다 되돌린다.
    - push가 필요 없고 비용이 $0이다.
    - 대체안: Amplify 미리보기 브랜치. 브랜치를 GitHub에 push해야 하고(대표 승인), Amplify 설정과 빌드를 그대로 시험할 수 있다. 빌드 비용은 몇 센트다.
    - 확인 순서
@@ -249,3 +249,4 @@ SSM 이름(설계 README 예시를 그대로 씀):
 | 11-27 12:47 | ylia-pg-01 `mindsnap` | 변경(1-2) | `._*` 파일 삭제 후 빈 DB 확인(표 0개)하고 재개: bootstrap(앱 역할 비밀번호 새로 생성 — 32바이트 무작위, 출력 없음, WAS `~/mindsnap-ops/app-db-mindsnap.url` 0600에만 저장) → migrate 완료. `mindsnap_app` 로그인 확인, 표 15개(public 8 + auth 7) |
 | 11-27 12:48 | ylia-pg-01 | 조회 | 접속 권한: `mindsnap`에는 `mindsnap_app`·관리자만 접속 가능, `bara_edu_app`·`shpts_*`는 불가. DB 크기 mindsnap 8.8MB(빈 스키마). 다른 DB 변경 없음 |
 | 11-27 12:5x | SSM `/mindsnap/api/database-url` | 생성(1-3) | SecureString(기본 키 `alias/aws/ssm`), 태그 `service=mindsnap`, 버전 1. 값은 WAS 파일에서 Mac 임시 파일(0600)로 옮겨 넣고 바로 삭제, 화면 출력 없음. 확인: 202바이트·끝 줄바꿈 없음·사용자 `mindsnap_app`·CA 경로 `/app/mindsnap/shared/rds-ca.pem`(1-7에서 파일 배치), 저장값 해시 일치 |
+| 11-27 13:0x | S3 `ylia-mindsnap-media`(서울) | 생성(1-4) | 이름 사용 가능 확인 후 생성. 퍼블릭 차단 4개 on, 기본 암호화 SSE-S3(버킷 키 on), 버전 관리 꺼짐(설정한 적 없음), 소유권 BucketOwnerEnforced(ACL 사용 안 함), 버킷 정책 없음, 태그 `service=mindsnap`, CORS: PUT·GET, 헤더 content-type, 출처 3개, 캐시 600초. 객체 0개 |
