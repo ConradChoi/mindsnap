@@ -81,8 +81,8 @@
 | 1-3 ✅ 11-27(DB 주소만, 나머지 3개는 1-10·1-11·1-13에서 대표 입력) | SSM | SecureString 5개(아래 표). DB 주소는 Claude가 WAS에서 파일로 넣고 파일을 바로 지움. 끝 줄바꿈 없게 | 길이만 확인 | 파라미터 삭제 |
 | 1-4 ✅ 11-27 | S3 | 비공개 버킷(예: `ylia-mindsnap-media`, 서울): 퍼블릭 차단 4개 on, SSE-S3, 버전 관리 off, CORS(PUT·GET, 헤더 `Content-Type`, 출처 `https://mindsnap.ylia.io`·`capacitor://localhost`·`https://localhost`) | 설정 조회 | 빈 버킷 삭제 |
 | 1-5 ✅ 11-27 | IAM `ylia-was-role` | 인라인 정책 `mindsnap-api` 추가. 이 버킷만 Get/Put/DeleteObject + ListBucket, `ses:SendEmail`(발신 `ylia.io` 신원), `ssm:GetParameter`(`/mindsnap/api/*`). (kms 문장 불필요 — 기본 키 `aws/ssm`) bara-edu 정책은 건드리지 않음 | WAS에서 SDK로 읽기(길이만) | 정책 삭제 |
-| 1-6 | WAS | 내부 TLS 인증서. SAN은 WAS 사설 IP. bara-edu와 같은 방식(사설 CA 또는 고정). 개인키는 `mindsnap` 계정만 읽음 | `openssl x509 -noout -subject -ext subjectAltName` | 파일 삭제 |
-| 1-7 | WAS | 실행 계정 `mindsnap`, `/app/mindsnap/releases/<커밋>` + `current` 링크, `/app/mindsnap/shared/api.env`(root 0600, 비밀값 없음 — `*_PARAM` 이름, 버킷, 포트 3300, 사설 IP, 믿는 프록시 = WEB 사설 IP, TLS 경로, 스토어 URL 2개). systemd `mindsnap-api`: `MemoryMax=192M`, `Restart=always`, `--max-old-space-size=128` | `systemctl status`, 시작 로그에 평문 경고 없음, WAS에서 `curl --cacert … https://<사설IP>:3300/healthz` | `systemctl disable --now`, 폴더 삭제 |
+| 1-6 ✅ 11-27 | WAS | 내부 TLS 인증서. SAN은 WAS 사설 IP. bara-edu와 같은 방식(사설 CA 또는 고정). 개인키는 `mindsnap` 계정만 읽음 | `openssl x509 -noout -subject -ext subjectAltName` | 파일 삭제 |
+| 1-7 | WAS | (실행 계정 `mindsnap`·폴더는 1-6에서 만듦) `/app/mindsnap/releases/<커밋>` + `current` 링크, `/app/mindsnap/shared/api.env`(root 0600, 비밀값 없음 — `*_PARAM` 이름, 버킷, 포트 3300, 사설 IP, 믿는 프록시 = WEB 사설 IP, TLS 경로, 스토어 URL 2개). systemd `mindsnap-api`: `MemoryMax=192M`, `Restart=always`, `--max-old-space-size=128` | `systemctl status`, 시작 로그에 평문 경고 없음, WAS에서 `curl --cacert … https://<사설IP>:3300/healthz` | `systemctl disable --now`, 폴더 삭제 |
 | 1-8 | WEB nginx | `api.mindsnap.ylia.io` 서버 블록. `proxy_pass https://<WAS 사설 IP>:3300`, `proxy_ssl_verify on`, `proxy_set_header X-Forwarded-For $remote_addr`(덮어쓰기), 요청 제한(로그인·비밀번호 찾기 경로), 업로드 크기는 서명 URL 방식이라 기본값으로 충분. 인증서는 bara-edu와 같은 방식(설치 전 확인). `nginx -t` 후 reload | WEB에서 `curl https://api.mindsnap.ylia.io/healthz` | 블록 파일 삭제 후 reload |
 | 1-9 | DNS(Route53 `ylia.io`) | `api.mindsnap.ylia.io` → WEB 고정 IP(A 레코드) | `dig` | 레코드 삭제 |
 | 1-10 | 구글 클라우드 콘솔 [대표] | 기존 OAuth 클라이언트에 리디렉트 `https://api.mindsnap.ylia.io/v1/auth/oauth/google/callback` 추가. 클라이언트 비밀은 대표가 SSM에 직접 입력 | 웹·앱에서 로그인 시험(2번) | 리디렉트 삭제 |
@@ -91,6 +91,7 @@
 | 1-13 | Google NL [대표] | 새 API 키 발급(Natural Language API만 허용) → SSM 직접 입력. 옛 키는 전환 뒤 폐기(옛 Supabase가 전환일까지 쓰므로) | 감정 분석 1건 처리 | 키 삭제 |
 
 - 묶음 만들 때 주의(11-27 실제로 겪음): Mac에서 `tar`로 묶을 때는 `COPYFILE_DISABLE=1 tar czf …`로 `._*` 파일을 빼고, 풀고 나서 `find . -name '._*'`가 0인지 본다. 코드도 이제 `NN-이름.sql` 파일만 읽는다(`schemaFiles`).
+- 내부 인증서는 2029-11-26 만료 — 그 전에 새로 만들어 WEB nginx 고정 인증서와 함께 바꾸고 API·nginx 재시작.
 - WAS `~/mindsnap-ops/master.json`(관리자 비밀, 0600)은 리허설·전환 이관에 다시 쓰므로 전환일 작업이 끝나면 삭제하고 기록한다(bara-edu와 같음).
 
 SSM 이름(설계 README 예시를 그대로 씀):
@@ -251,3 +252,4 @@ SSM 이름(설계 README 예시를 그대로 씀):
 | 11-27 12:5x | SSM `/mindsnap/api/database-url` | 생성(1-3) | SecureString(기본 키 `alias/aws/ssm`), 태그 `service=mindsnap`, 버전 1. 값은 WAS 파일에서 Mac 임시 파일(0600)로 옮겨 넣고 바로 삭제, 화면 출력 없음. 확인: 202바이트·끝 줄바꿈 없음·사용자 `mindsnap_app`·CA 경로 `/app/mindsnap/shared/rds-ca.pem`(1-7에서 파일 배치), 저장값 해시 일치 |
 | 11-27 13:0x | S3 `ylia-mindsnap-media`(서울) | 생성(1-4) | 이름 사용 가능 확인 후 생성. 퍼블릭 차단 4개 on, 기본 암호화 SSE-S3(버킷 키 on), 버전 관리 꺼짐(설정한 적 없음), 소유권 BucketOwnerEnforced(ACL 사용 안 함), 버킷 정책 없음, 태그 `service=mindsnap`, CORS: PUT·GET, 헤더 content-type, 출처 3개, 캐시 600초. 객체 0개 |
 | 11-27 13:1x | IAM `ylia-was-role` | 변경(1-5) | 인라인 정책 `mindsnap-api` 추가(기존 `bara-edu-api`·`ylia-was-rolePolicy` 그대로): `ylia-mindsnap-media/*` Get/Put/DeleteObject + 버킷 ListBucket, `ses:SendEmail`(identity `ylia.io`, 발신 `no-reply@ylia.io`만), `ssm:GetParameter`(`/mindsnap/api/*`). KMS 문장은 넣지 않음(bara-edu와 같이 기본 키 `aws/ssm`은 SSM 경유 복호화 허용). 모의 검사: mindsnap 버킷·SSM·no-reply 발신 허용, 다른 버킷·다른 서비스 SSM·다른 발신 주소 거부, bara-edu 버킷 기존대로 허용. WAS에서 SDK로 `/mindsnap/api/database-url` 읽기 성공(길이 202, 값 출력 없음) |
+| 11-27 13:10 | WAS | 변경(1-6) | bara-edu 방식 확인(읽기: 자체 서명 CA:TRUE 인증서, SAN DNS+사설 IP, WEB nginx가 그 인증서만 신뢰). 시스템 계정 `mindsnap`(uid 997, 로그인 불가, 홈 없음) 생성. `/app/mindsnap/{releases,shared}`(root 0755), `shared/tls`(root:mindsnap 0750). 자체 서명 EC P-256 인증서 CN·SAN `mindsnap-api.internal` + IP `172.31.40.191`, 만료 2029-11-26, 키 root:mindsnap 0640(ubuntu 계정은 못 읽음 확인), 인증서·키 짝 일치. RDS CA를 `shared/rds-ca.pem`(root:mindsnap 0640)로 배치 |
