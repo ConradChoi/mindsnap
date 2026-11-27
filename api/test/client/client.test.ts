@@ -102,6 +102,59 @@ describe('api client', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('refresh network failure keeps session and throws network error, no retry', async () => {
+    const { f, calls } = fakeFetch((c) => (c.url.endsWith('/v1/auth/refresh') ? Promise.reject(new TypeError('down')) : json(401, { error: { code: 'unauthenticated', message: 'x' } })));
+    const api = mk(f, session());
+    const err = await api.request('GET', '/v1/me').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 0, code: 'network', message: '네트워크 연결을 확인해주세요.' });
+    expect(api.store.get()).toEqual(session());
+    expect(calls).toHaveLength(2);
+  });
+
+  it('refresh 5xx keeps session and throws that error, no retry', async () => {
+    const { f, calls } = fakeFetch((c) => (c.url.endsWith('/v1/auth/refresh') ? json(503, { error: { code: 'unavailable', message: '잠시 후 다시' } }) : json(401, { error: { code: 'unauthenticated', message: 'x' } })));
+    const api = mk(f, session());
+    const err = await api.request('GET', '/v1/me').catch((e) => e);
+    expect(err).toMatchObject({ status: 503, code: 'unavailable' });
+    expect(api.store.get()).toEqual(session());
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([400, 403])('refresh %i signs out', async (st) => {
+    const { f } = fakeFetch((c) => (c.url.endsWith('/v1/auth/refresh') ? json(st, { error: { code: 'x', message: 'x' } }) : json(401, { error: { code: 'unauthenticated', message: 'x' } })));
+    const api = mk(f, session());
+    const err = await api.request('GET', '/v1/me').catch((e) => e);
+    expect(err.status).toBe(401);
+    expect(api.store.get()).toBeNull();
+  });
+
+  it.each([{}, { accessToken: 'a', refreshToken: 'r' }, { accessToken: 1, refreshToken: 'r', expiresAt: 'e' }])('invalid refresh 200 body signs out', async (body) => {
+    const { f } = fakeFetch((c) => (c.url.endsWith('/v1/auth/refresh') ? json(200, body) : json(401, { error: { code: 'unauthenticated', message: 'x' } })));
+    const api = mk(f, session());
+    const err = await api.request('GET', '/v1/me').catch((e) => e);
+    expect(err.status).toBe(401);
+    expect(api.store.get()).toBeNull();
+  });
+
+  it('late 401 after another request refreshed retries without a second refresh', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const { f, calls } = fakeFetch(async (c) => {
+      if (c.url.endsWith('/v1/auth/refresh')) return json(200, { accessToken: 'new-access', refreshToken: 'new-refresh', expiresAt: 'e' });
+      if (c.auth === 'Bearer new-access') return json(200, { ok: true });
+      if (c.url.endsWith('/slow')) await gate;
+      return json(401, { error: { code: 'unauthenticated', message: 'x' } });
+    });
+    const api = mk(f, session());
+    const a = api.request('GET', '/slow');
+    await api.request('GET', '/fast');
+    expect(api.store.get()?.accessToken).toBe('new-access');
+    release();
+    expect(await a).toEqual({ ok: true });
+    expect(calls.filter((c) => c.url.endsWith('/v1/auth/refresh'))).toHaveLength(1);
+  });
+
   it('does not refresh when there is no session or retry still 401s', async () => {
     const { f, calls } = fakeFetch(() => json(401, { error: { code: 'unauthenticated', message: 'x' } }));
     await mk(f).request('GET', '/v1/me').catch(() => {});
@@ -125,6 +178,11 @@ describe('session stores', () => {
   };
   it('local store: broken json -> null and key removed', () => {
     const st = fakeStorage({ 'mindsnap.session': '{oops' });
+    expect(createLocalSessionStore(st).get()).toBeNull();
+    expect('mindsnap.session' in st.m).toBe(false);
+  });
+  it('local store: value without user is broken', () => {
+    const st = fakeStorage({ 'mindsnap.session': JSON.stringify({ accessToken: 'a', refreshToken: 'r', expiresAt: 'e' }) });
     expect(createLocalSessionStore(st).get()).toBeNull();
     expect('mindsnap.session' in st.m).toBe(false);
   });

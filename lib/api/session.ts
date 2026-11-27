@@ -48,7 +48,7 @@ export function createLocalSessionStore(storage: Pick<Storage, 'getItem' | 'setI
       if (!raw) return null;
       try {
         const v = JSON.parse(raw);
-        if (v && typeof v === 'object' && typeof v.accessToken === 'string' && typeof v.refreshToken === 'string') return v as Session;
+        if (v && typeof v === 'object' && typeof v.accessToken === 'string' && typeof v.refreshToken === 'string' && v.user && typeof v.user === 'object' && typeof v.user.id === 'string') return v as Session;
       } catch {
         // fallthrough
       }
