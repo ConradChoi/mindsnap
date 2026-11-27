@@ -155,6 +155,20 @@ SSM 이름(설계 README 예시를 그대로 씀):
 
 ---
 
+### 2-결과 (2026-11-27 리허설)
+
+- 이관: 회원 11·로그인 정보 11, 표 8개 건수·체크섬 모두 일치, 파일 5개 18,443,443바이트 원본=업로드=S3, 경로 모양 위반 0, 파일 없는 스냅 2(원래 사진·음성 없음), 비밀번호 있는 회원 1(이메일)·나머지 10은 구글·애플. 원본 역할 RLS 우회 있음, 대상 `session_replication_role` 동작.
+- **휴지통 정리**: 원본에서 이미 휴지통 14일이 지난 스냅 2개(파일 1개)는 API가 켜진 뒤 첫 일일 작업(03:20 이후 재시작이면 바로)에서 영구 삭제된다 — 전환일에도 같다. 개인정보처리방침 "14일 보관"과 일치하므로 그대로 둔다.
+- 웹(Mac 로컬): 구글·애플 로그인, 로그인 취소, 이메일 로그인, 비밀번호 재설정 메일·변경, 오늘 기억·스냅(사진) 저장, 이관된 사진 표시, 감정 분석(저장 1초 안에 완료), 로그아웃, 탈퇴(파일 0개 남음) 모두 통과. 음성 녹음은 운영에서 확인(대표 결정).
+- 리허설에서 찾아 고친 것
+  1. 메일 발송 실패: `ylia.io` 기본 구성 세트 `my-first-configuration-set` 권한이 없어 `ses:SendEmail` 거부 → `mindsnap-api` 정책 메일 항목에 구성 세트 ARN 추가(발신 주소 제한 유지, 대표 승인).
+  2. 오늘 기억·마음 기록 중복 저장(이동 대기 중 버튼이 다시 풀림) → b1eb887.
+- 참고: Supabase 풀러 인증서는 자체 발급이라 원본 접속은 `uselibpqcompat=true&sslmode=require`(암호화, 인증서 확인 안 함). `demo@ylia.io`는 기존 구글 회원이라 이메일 시험 계정은 `demo+rehearsal@ylia.io`로 만들고 탈퇴로 지움.
+- **실기기 확인(4)·요청 IP(5)는 전환 뒤 운영에서 한다**(대표 결정 2026-11-27: 사용자가 적어 운영하며 개선). 메모리(6): 리허설 중 API 54~67MB/192MB, 서버 여유 900MB대.
+- 전환일 이관은 WAS `~/mindsnap-ops/run-migrate.mjs mindsnap`(접속 정보 파일 `rehearsal.env`를 그날 다시 만들고 끝나면 삭제).
+
+---
+
 ## 3. 새 앱(1.2) 심사 제출 — 수동 출시 대기
 
 - 운영 DB `mindsnap`은 아직 비어 있다. 여기에 **심사용 이메일 계정만** 만든다(0번 도구). 주소와 비밀번호는 대표가 정하고, 비밀번호는 대표가 직접 입력한다.
@@ -274,3 +288,10 @@ SSM 이름(설계 README 예시를 그대로 씀):
 | 11-27 14:2x | SSM `/mindsnap/api/google-nl-key` | 생성(대표) | 대표가 SecureString으로 직접 입력(Claude는 이름·유형만 채움). 확인: 39자, `AIza` 시작, 공백 없음 — 값 출력 없음 |
 | 11-27 14:2x | WAS `api.env`·`mindsnap-api` | 변경(1-13) | 백업 `api.env.bak-20261127-nl` 후 `MINDSNAP_GOOGLE_NL_KEY_PARAM` 추가, 재시작 active·경고/오류 0. WAS(mindsnap 계정, SSM 경유)에서 analyzeSentiment 시험 → 200, 점수 0.9. Mac에서 같은 키 → 403(IP 제한 동작). 앱 기록 → 감정 분석 작업 전체 흐름은 리허설에서 |
 | 11-27 14:2x | 참고 | 조회 | 서버 릴리스는 `current/` 바로 아래가 api 루트(`current/api` 아님) — systemd·명령어 경로 주의 |
+| 11-27 14:3x | ylia-pg-01 | 생성(2-1) | `mindsnap_staging` 생성·bootstrap·migrate(앱 역할 비밀번호는 클러스터 공용이라 기존 값 재사용 — 운영 `mindsnap` 접속 유지 확인), 표 15개 |
+| 11-27 14:3x | SSM `/mindsnap/api/database-url` | 변경(2-1) | staging 주소로 교체(버전 2), API 재시작 |
+| 11-27 14:4x | SSM `/mindsnap/rehearsal/*` 2개 | 생성(대표) | Supabase 세션 풀러 주소(대표가 DB 비밀번호를 새로 바꾼 뒤 입력 — 채팅에 한 번 노출된 옛 비밀번호는 무효)·secret 키. Claude는 값 출력 없이 WAS `~/mindsnap-ops/rehearsal.env`(0600)로 옮김 |
+| 11-27 14:4x | Supabase → staging·S3 | 이관(2-2) | `run-migrate.mjs mindsnap_staging` — 결과는 2-결과 참고 |
+| 11-27 14:5x | WAS `api.env`·S3 CORS | 변경(2-3) | 백업 `api.env.bak-20261127-rehearsal` 후 `MINDSNAP_WEB_ORIGIN=http://localhost:3000`·`MINDSNAP_ALLOWED_ORIGINS`(+localhost:3000), S3 CORS에 localhost:3000 추가 |
+| 11-27 15:1x | IAM `ylia-was-role`/`mindsnap-api` | 변경(대표 승인) | 메일 항목 Resource에 `configuration-set/my-first-configuration-set` 추가. 모의 수신(`success@simulator.amazonses.com`)으로 no-reply 발신 성공·다른 발신 주소 거부 확인 |
+| 11-27 15:5x | 정리(2-7) | 변경 | 로컬 웹 종료. SSM DB 주소 버전 1 값으로 복원(버전 3, 운영 `mindsnap`), S3 CORS 3개 출처로, `api.env` 백업본으로 복원(localhost 0줄), API 재시작 active·오류 0, localhost 출처 CORS 거부 확인. `mindsnap_staging` 삭제(남은 DB `mindsnap`, 표 비어 있음), S3 객체 0개, SSM `/mindsnap/rehearsal/*` 2개 삭제, WAS `rehearsal.env`·staging 접속 파일·임시 스크립트 삭제(`master.json`·`run-migrate.mjs`는 전환일용으로 남김) |
