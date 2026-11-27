@@ -156,7 +156,7 @@ export default function PrivacyPolicyPage() {
               ]}
             />
             <p className="text-foreground/90">
-              서비스 서버는 보안 및 오류 대응을 위해 접속 기록(IP 주소, 접속 시각, 요청 정보)을 자동으로 남기며, 보관 기간이 지나면 삭제합니다.
+              서비스 서버는 보안 및 오류 대응을 위해 접속 기록(IP 주소, 접속 시각, 요청 정보)을 자동으로 남기며, 최대 3개월 보관한 뒤 삭제합니다.
             </p>
             <p>
               회사는 광고 식별자(ADID/IDFA)를 수집하지 않으며, 광고 SDK나 제3자 분석 도구(Google Analytics, Firebase

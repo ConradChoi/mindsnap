@@ -2,6 +2,7 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import type { Config } from './config.js';
+import type { HttpsOptions } from './tls.js';
 import { registerEmailAuthRoutes } from './auth/email-routes.js';
 import type { OAuthProvider, ProviderName } from './auth/oauth/provider.js';
 import { registerOAuthRoutes } from './auth/oauth/routes.js';
@@ -32,10 +33,14 @@ export type AppDeps = {
   analyzer: SentimentAnalyzer;
   resetMinMs?: number;
   providers: Record<ProviderName, OAuthProvider>;
+  /** cert/key read by the server at startup (config.tls); tests leave it out */
+  https?: HttpsOptions;
 };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
-  const app = Fastify({ logger: loggerOptions(deps.logger), bodyLimit: 1_048_576, trustProxy: 'loopback' });
+  const base = { logger: loggerOptions(deps.logger), bodyLimit: 1_048_576, trustProxy: deps.config.trustProxy };
+  // only the server generic differs (https.Server vs http.Server); routes and hooks are the same. Cert renewal needs a restart.
+  const app = deps.https ? (Fastify({ ...base, https: deps.https }) as unknown as FastifyInstance) : Fastify(base);
   app.decorate('deps', deps);
   app.decorate('recordCreatedHooks', [] as CreatedHook[]);
   // new records are analyzed right after the response; the scheduler (Task 10) calls the same kick every minute

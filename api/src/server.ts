@@ -12,6 +12,7 @@ import { SesMailer } from './mail/ses.js';
 import { disabledAnalyzer } from './sentiment/analyzer.js';
 import { GoogleNlAnalyzer } from './sentiment/google-nl.js';
 import { S3Storage } from './storage/s3.js';
+import { readTls } from './tls.js';
 
 async function main(): Promise<void> {
   // production: secrets come from SSM via *_PARAM names; plaintext secret variables are refused there
@@ -22,7 +23,7 @@ async function main(): Promise<void> {
     google: config.google ? new GoogleProvider(config.google) : disabledProvider('google'),
     apple: config.apple ? new AppleProvider(config.apple) : disabledProvider('apple'),
   };
-  const app = buildApp({ config, pool, mailer: new SesMailer(new SESv2Client({ region: config.mail.region }), config.mail.from), storage: new S3Storage(config.s3.bucket, config.s3.region), analyzer: config.googleNlKey ? new GoogleNlAnalyzer(config.googleNlKey) : disabledAnalyzer(), providers, logger: { level: config.logLevel } });
+  const app = buildApp({ config, pool, mailer: new SesMailer(new SESv2Client({ region: config.mail.region }), config.mail.from), storage: new S3Storage(config.s3.bucket, config.s3.region), analyzer: config.googleNlKey ? new GoogleNlAnalyzer(config.googleNlKey) : disabledAnalyzer(), providers, https: readTls(config), logger: { level: config.logLevel } });
   let scheduler: ReturnType<typeof startScheduler> | undefined;
   // shutdown order: no new ticks, wait (at most DRAIN_DEADLINE_MS) for the running daily job and sentiment run, then end the pool
   app.addHook('onClose', () =>

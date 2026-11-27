@@ -1,7 +1,13 @@
+import { isIP } from 'node:net';
+
 export type Config = {
   databaseUrl: string;
   host: string;
   port: number;
+  /** WEB→WAS hop: the API terminates TLS itself when it listens on a non-loopback address */
+  tls: { certFile: string; keyFile: string } | null;
+  /** proxy-addr list (IPs, CIDRs, `loopback`) whose X-Forwarded-For is believed as the client IP */
+  trustProxy: string;
   logLevel: string;
   allowedOrigins: string[];
   webOrigin: string;
@@ -27,6 +33,35 @@ function nonEmpty(v: string | undefined): string | undefined {
   return v === undefined || v === '' ? undefined : v;
 }
 
+function isLoopback(host: string): boolean {
+  if (host === 'localhost') return true;
+  return (isIP(host) === 4 && host.startsWith('127.')) || host === '::1';
+}
+
+// Only explicit addresses: `true`/`*`/hostnames/0.0.0.0/0 would let any client spoof its IP and dodge the rate limits.
+function trustProxy(raw: string | undefined): string {
+  const items = (nonEmpty(raw) ?? 'loopback')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const ok = items.length > 0 && items.every((item) => {
+    if (item === 'loopback') return true;
+    if (item.includes('%')) return false; // zone ids never match a peer address
+    const [addr, bits, extra] = item.split('/');
+    const family = isIP(addr);
+    if (!family || extra !== undefined) return false;
+    if (bits === undefined) return true;
+    if (!/^[0-9]+$/.test(bits)) return false;
+    const n = Number(bits);
+    if (family === 4) return n >= 16 && n <= 32;
+    // an IPv4-mapped range (::ffff:0:0/96 and wider) would trust IPv4 peers wholesale
+    if (/^::ffff:/i.test(addr) || addr.includes('.')) return n === 128;
+    return n >= 48 && n <= 128;
+  });
+  if (!ok) throw new Error('MINDSNAP_TRUSTED_PROXY must be a comma separated list of IPs, CIDRs (IPv4 /16+, IPv6 /48+) or loopback');
+  return items.join(',');
+}
+
 function port(raw: string | undefined): number {
   if (raw === undefined) return 3200;
   const n = Number(raw);
@@ -47,6 +82,18 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const logLevel = env.MINDSNAP_LOG_LEVEL ?? 'info';
   if (!LOG_LEVELS.includes(logLevel)) throw new Error(`MINDSNAP_LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}`);
 
+  const host = env.MINDSNAP_HOST ?? '127.0.0.1';
+  const certFile = nonEmpty(env.MINDSNAP_TLS_CERT_FILE);
+  const keyFile = nonEmpty(env.MINDSNAP_TLS_KEY_FILE);
+  if (!!certFile !== !!keyFile) throw new Error('MINDSNAP_TLS_CERT_FILE and MINDSNAP_TLS_KEY_FILE must be set together');
+  const tls = certFile && keyFile ? { certFile, keyFile } : null;
+  // tokens cross the WEB→WAS hop: listening beyond loopback in production must be encrypted
+  if (prod && !tls && !isLoopback(host)) throw new Error('NODE_ENV=production on a non-loopback MINDSNAP_HOST requires MINDSNAP_TLS_CERT_FILE and MINDSNAP_TLS_KEY_FILE');
+
+  const proxies = trustProxy(env.MINDSNAP_TRUSTED_PROXY);
+  // behind the WEB server every peer is the proxy: without its address the rate limits would become one global bucket
+  if (prod && !isLoopback(host) && proxies === 'loopback') throw new Error('NODE_ENV=production on a non-loopback MINDSNAP_HOST requires MINDSNAP_TRUSTED_PROXY (the web server address)');
+
   const origins = (nonEmpty(env.MINDSNAP_ALLOWED_ORIGINS) ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -61,8 +108,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 
   return {
     databaseUrl,
-    host: env.MINDSNAP_HOST ?? '127.0.0.1',
+    host,
     port: port(env.MINDSNAP_PORT),
+    tls,
+    trustProxy: proxies,
     logLevel,
     allowedOrigins: origins.length > 0 ? origins : [...DEFAULT_ALLOWED_ORIGINS],
     webOrigin: env.MINDSNAP_WEB_ORIGIN ?? 'https://mindsnap.ylia.io',

@@ -1,7 +1,8 @@
 # mindsnap-api
 
-mindsnap 앱용 API (Fastify 5, Node 22, PostgreSQL). Supabase를 대체한다. 서버는 `127.0.0.1:3200`에서만 듣고, 앞단 nginx(같은 서버)가 TLS를 끝낸다.
-운영 설치 절차(서버 준비, 스키마 적용, nginx, SSM 값 입력)는 3차 계획에서 다룬다.
+mindsnap 앱용 API (Fastify 5, Node 22, PostgreSQL). Supabase를 대체한다. 운영 구조: 인터넷 → `YLIA_WEB_SVR_01` nginx(공개 TLS) → `YLIA_WAS_01`의 이 API(사설 IP, 내부 TLS). DB는 WAS에서만 열린다.
+로컬 기본값은 `127.0.0.1:3200`(TLS 없음)이다. 운영은 포트 3300(3200은 bara-edu가 쓴다).
+운영 설치 절차는 `docs/superpowers/plans/2026-11-27-mindsnap-phase3-install-cutover.md`에 있다.
 
 ## 로컬 실행·테스트 (도커 없음)
 
@@ -30,7 +31,9 @@ curl http://127.0.0.1:3200/healthz   # {"ok":true}
 | `MINDSNAP_GOOGLE_NL_KEY_PARAM` | - | Google Natural Language 키. 없으면 감정 분석은 조용히 꺼짐 |
 | `MINDSNAP_GOOGLE_CLIENT_ID` | - | 구글 클라이언트 ID (비밀 아님) |
 | `MINDSNAP_APPLE_SERVICES_ID` / `_TEAM_ID` / `_KEY_ID` | - | 애플 로그인 식별자 (비밀 아님) |
-| `MINDSNAP_HOST` / `MINDSNAP_PORT` | `127.0.0.1` / `3200` | 듣는 주소 |
+| `MINDSNAP_HOST` / `MINDSNAP_PORT` | `127.0.0.1` / `3200` | 듣는 주소. 운영은 WAS 사설 IP / `3300` |
+| `MINDSNAP_TLS_CERT_FILE` / `_KEY_FILE` | - | 내부 TLS 인증서·개인키 경로(둘 다 있거나 둘 다 없음). production에서 loopback이 아닌 주소로 들으면 필수 |
+| `MINDSNAP_TRUSTED_PROXY` | `loopback` | `X-Forwarded-For`를 믿을 프록시(IP·CIDR(IPv4 /16, IPv6 /48보다 좁게)·`loopback`, 쉼표 구분). 운영은 WEB 서버 사설 IP 하나 — production에서 loopback이 아닌 주소로 들으면 필수. 인증서를 바꾸면 API 재시작 |
 | `MINDSNAP_API_ORIGIN` | `https://api.mindsnap.ylia.io` | 이 API의 공개 주소 (OAuth 콜백 계산용) |
 | `MINDSNAP_WEB_ORIGIN` | `https://mindsnap.ylia.io` | 웹 주소 |
 | `MINDSNAP_ALLOWED_ORIGINS` | 웹·앱 기본 3개 | CORS 허용 출처(쉼표 구분) |
@@ -92,13 +95,10 @@ After=network-online.target
 
 [Service]
 User=mindsnap
-WorkingDirectory=/opt/mindsnap-api
-Environment=NODE_ENV=production
-Environment=MINDSNAP_DATABASE_URL_PARAM=/mindsnap/api/database-url
-Environment=MINDSNAP_GOOGLE_CLIENT_SECRET_PARAM=/mindsnap/api/google-client-secret
-Environment=MINDSNAP_APPLE_PRIVATE_KEY_PARAM=/mindsnap/api/apple-private-key
-Environment=MINDSNAP_GOOGLE_NL_KEY_PARAM=/mindsnap/api/google-nl-key
-Environment=MINDSNAP_S3_BUCKET=<버킷 이름>
+WorkingDirectory=/app/mindsnap/current/api
+# NODE_ENV=production, *_PARAM 이름들, MINDSNAP_S3_BUCKET, MINDSNAP_HOST(사설 IP), MINDSNAP_PORT=3300,
+# MINDSNAP_TLS_CERT_FILE/_KEY_FILE, MINDSNAP_TRUSTED_PROXY(WEB 사설 IP), 스토어 URL 등. 비밀값은 넣지 않는다(SSM).
+EnvironmentFile=/app/mindsnap/shared/api.env
 ExecStart=/usr/bin/node --max-old-space-size=128 dist/server.js
 MemoryMax=192M
 Restart=always
@@ -112,5 +112,17 @@ WantedBy=multi-user.target
 
 ## 프록시
 
-서버는 loopback(`127.0.0.1`, `::1`)에서 온 요청의 `X-Forwarded-For`만 믿고 클라이언트 IP로 쓴다(속도 제한 키). nginx는 같은 서버에서
-`proxy_set_header X-Forwarded-For $remote_addr;`로 덮어써서 전달해야 한다(클라이언트가 보낸 값을 이어 붙이지 않는다).
+서버는 `MINDSNAP_TRUSTED_PROXY`에 적힌 주소(기본 loopback)에서 온 요청의 `X-Forwarded-For`만 믿고 클라이언트 IP로 쓴다(속도 제한 키).
+다른 주소에서 온 값은 무시한다. WEB nginx는 `proxy_set_header X-Forwarded-For $remote_addr;`로 **덮어써서** 전달해야 한다(클라이언트가 보낸 값을 이어 붙이지 않는다).
+nginx → API 구간: `proxy_pass https://<WAS 사설 IP>:3300;` + `proxy_ssl_verify on;` + `proxy_ssl_trusted_certificate <CA 또는 고정 인증서>;` + `proxy_ssl_name <인증서 SAN>;`.
+
+## 심사용 이메일 계정 (WAS에서)
+
+이메일 가입은 받지 않으므로 스토어 심사 계정은 운영자가 만든다. 비밀번호는 화면에 보이지 않게 두 번 입력한다. 출력은 새 계정 id뿐이다.
+
+```bash
+set -a; . /app/mindsnap/shared/api.env; set +a   # MINDSNAP_DATABASE_URL_PARAM 등(비밀값 없음)
+npm run account:create-email -- --email <주소> [--name <표시 이름>]
+```
+
+같은 주소가 이미 있으면 아무것도 바꾸지 않고 끝난다.
