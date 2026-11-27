@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
 import { AuthProvider } from '@/contexts/AuthContext'
+import UpdateGate from '@/components/UpdateGate'
 import MobileShell from '@/components/layout/MobileShell'
 
 const inter = Inter({ subsets: ['latin'] })
@@ -57,9 +58,11 @@ export default function RootLayout({
       <head></head>
       <body className={inter.className}>
         <AuthProvider>
-          <MobileShell>
-            {children}
-          </MobileShell>
+          <UpdateGate>
+            <MobileShell>
+              {children}
+            </MobileShell>
+          </UpdateGate>
         </AuthProvider>
       </body>
     </html>
