@@ -87,7 +87,7 @@
 | 1-9 ✅ 11-27 | DNS(Route53 `ylia.io`) | `api.mindsnap.ylia.io` → WEB 고정 IP(A 레코드) | `dig` | 레코드 삭제 |
 | 1-10 ✅ 11-27 | 구글 클라우드 콘솔 [대표] | 기존 OAuth 클라이언트에 리디렉트 `https://api.mindsnap.ylia.io/v1/auth/oauth/google/callback` 추가. 클라이언트 비밀은 대표가 SSM에 직접 입력 | 웹·앱에서 로그인 시험(2번) | 리디렉트 삭제 |
 | 1-11 ✅ 11-27 | 애플 개발자 콘솔 [대표] | Services ID의 Return URL에 `…/oauth/apple/callback` 추가. Sign in with Apple 키(.p8) 새로 만들기 → 대표가 SSM에 직접 입력. 키 ID·팀 ID(`498UXB6927`)는 api.env | 로그인 시험 | Return URL 삭제, 키 폐기 |
-| 1-12 | 애플 개인 메일 릴레이 [대표] | `ylia.io`(또는 `no-reply@ylia.io`)를 발신 도메인으로 등록 — 가리기 메일 회원(애플 3명)에게 안내 메일이 가게 | 등록 상태 | 등록 삭제 |
+| 1-12 ✅ 11-27 | 애플 개인 메일 릴레이 [대표] | `ylia.io`(또는 `no-reply@ylia.io`)를 발신 도메인으로 등록 — 가리기 메일 회원(애플 3명)에게 안내 메일이 가게 | 등록 상태 | 등록 삭제 |
 | 1-13 | Google NL [대표] | 새 API 키 발급(Natural Language API만 허용) → SSM 직접 입력. 옛 키는 전환 뒤 폐기(옛 Supabase가 전환일까지 쓰므로) | 감정 분석 1건 처리 | 키 삭제 |
 
 - 묶음 만들 때 주의(11-27 실제로 겪음): Mac에서 `tar`로 묶을 때는 `COPYFILE_DISABLE=1 tar czf …`로 `._*` 파일을 빼고, 풀고 나서 `find . -name '._*'`가 0인지 본다. 코드도 이제 `NN-이름.sql` 파일만 읽는다(`schemaFiles`).
@@ -265,3 +265,8 @@ SSM 이름(설계 README 예시를 그대로 씀):
 | 11-27 13:5x | 애플 개발자 콘솔(대표) | 생성(1-11) | Sign in with Apple 키 새로 생성(Key ID `25V2L5T2YL`, Primary App ID MindSnap). .p8는 대표만 보관 |
 | 11-27 13:5x | SSM `/mindsnap/api/apple-private-key` | 생성(대표) | 대표가 SecureString(표준 계층)으로 직접 입력(Claude는 이름·유형 칸만 채움). 확인: 257자·6줄, `BEGIN/END PRIVATE KEY` 표시 있음 — 값 출력 없음 |
 | 11-27 13:5x | WAS `api.env`·`mindsnap-api` | 변경(1-11) | 백업 `api.env.bak-20261127-apple` 후 `MINDSNAP_APPLE_SERVICES_ID=io.ylia.mindsnap.web`·`MINDSNAP_APPLE_TEAM_ID=498UXB6927`·`MINDSNAP_APPLE_KEY_ID=25V2L5T2YL`·`MINDSNAP_APPLE_PRIVATE_KEY_PARAM` 추가(root 0600 유지), 재시작 active·오류 0. 공개 주소 애플 시작 → 302 `appleid.apple.com`, client_id·redirect_uri 일치, 애플 화면이 오류 없이 "MindSnap에 로그인" 표시(Return URL 등록 확인). .p8 키로 서명하는 토큰 교환은 실제 로그인 때만 쓰이므로 리허설에서 확인 |
+| 11-27 14:0x | 조회 | 조회(1-12) | `ylia.io` 메일 수신은 구글 워크스페이스(MX `smtp.google.com`), 루트 SPF 없음(TXT는 구글 사이트 인증뿐), DMARC `p=none`. SES `ylia.io` DKIM 성공, 사용자 지정 MAIL FROM `ses.ylia.io`는 DNS 없어 FAILED(아마존 기본 주소로 대체 발송 중) |
+| 11-27 14:0x | 애플 개발자 콘솔(대표) | 생성(1-12) | Sign in with Apple for Email Communication에 이메일 주소 `no-reply@ylia.io` 등록(도메인 `ylia.io`는 등록 안 함 — 범위 좁게). 처음엔 SPF ✕ |
+| 11-27 14:1x | Route53 `ylia.io` | 변경(1-12, 대표 승인) | 변경 `C088928111C9MBKH6VWL3` INSYNC. ① `ylia.io` TXT에 `v=spf1 include:_spf.google.com include:amazonses.com ~all` 추가(구글 사이트 인증 값 유지) ② `ses.ylia.io` MX `10 feedback-smtp.ap-northeast-2.amazonses.com` ③ `ses.ylia.io` TXT `v=spf1 include:amazonses.com ~all`. 8.8.8.8·1.1.1.1 확인, 구글 MX 그대로. 되돌리기: ① 줄 삭제, ②③ 삭제 |
+| 11-27 14:1x | SES `ylia.io` | 변경(1-12) | 같은 MAIL FROM 값(`ses.ylia.io`, 실패 시 기본값)을 다시 넣어 재검사 요청 → MailFromDomainStatus FAILED → SUCCESS |
+| 11-27 14:1x | 애플 개발자 콘솔 | 확인(1-12) | `no-reply@ylia.io` 상태 SPF ✓(초록). 가리기 메일 회원에게 실제 도착은 리허설·전환 후 비밀번호 재설정 메일로 확인 |
