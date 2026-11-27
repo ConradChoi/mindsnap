@@ -27,7 +27,7 @@ chmod +x setup-mac.sh
 
 # 3. 환경변수 설정
 cp env.example .env.local
-# .env.local 파일에서 실제 Supabase 프로젝트 값으로 수정
+# .env.local 파일에서 NEXT_PUBLIC_API_URL 확인(비우면 기본 API 주소 사용)
 
 # 4. 개발 서버 실행
 npm run dev
@@ -45,7 +45,7 @@ setup-windows.bat
 
 # 3. 환경변수 설정
 copy env.example .env.local
-# .env.local 파일에서 실제 Supabase 프로젝트 값으로 수정
+# .env.local 파일에서 NEXT_PUBLIC_API_URL 확인(비우면 기본 API 주소 사용)
 
 # 4. 개발 서버 실행
 npm run dev
@@ -66,16 +66,13 @@ npm run dev
 
 ## ⚙️ 환경변수 설정
 
-`.env.local` 파일을 생성하고 다음 값들을 설정하세요 (Supabase 프로젝트 대시보드 > Project Settings > API / Database 에서 확인):
+`.env.local` 파일을 생성하고 다음 값을 설정하세요:
 
 ```env
-# Supabase 설정 (브라우저에서 사용되는 anon key — 실제 데이터 보호는 RLS가 담당)
-NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key-here
-
-# 데이터베이스 직접 연결 (마이그레이션 적용 등 로컬 작업 시에만 필요)
-DATABASE_URL=postgresql://postgres:your-db-password@db.your-project-ref.supabase.co:5432/postgres
+NEXT_PUBLIC_API_URL=https://api.mindsnap.ylia.io
 ```
+
+API 서버는 `api/` 폴더에 있습니다.
 
 `.env.local`, `.env.local.backup` 등 실제 값이 담긴 환경변수 파일은 `.gitignore`에 의해 커밋되지 않습니다. `env.example`만 저장소에 커밋되며 플레이스홀더 값만 포함합니다.
 
@@ -133,7 +130,7 @@ supabase db push
 
 1. [Vercel](https://vercel.com)에 가입
 2. GitHub 저장소 연결
-3. 환경변수(`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) 설정
+3. 환경변수(`NEXT_PUBLIC_API_URL`) 설정
 4. 자동 배포 완료
 
 ### 수동 배포

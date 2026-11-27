@@ -37,14 +37,14 @@ export default function EmailFindModal({ isOpen, onClose, mode }: EmailFindModal
 
     try {
       if (mode === 'email-find') {
-        // 이메일 찾기는 Supabase 구조상 안전하게 구현할 수 없어 지원하지 않는다
+        // 이메일 찾기는 안전하게 구현할 수 없어 지원하지 않는다
         // (lib/auth.ts의 sendVerificationEmail 주석 참고: 이메일 존재 여부 조회 자체가
         //  계정 존재 여부를 노출하는 취약점이 됨). 존재 여부를 먼저 확인하지 않고
         // 곧바로 안내 메시지를 표시한다.
         const emailResult = await sendVerificationEmail(email)
         setError(emailResult.error || '이메일 찾기 기능은 지원되지 않습니다. 비밀번호 찾기를 이용해주세요.')
       } else {
-        // 비밀번호 찾기: Supabase는 이메일 존재 여부와 무관하게 항상 성공 응답을 준다
+        // 비밀번호 찾기: API는 이메일 존재 여부와 무관하게 항상 성공 응답을 준다
         // (계정 존재 여부 노출 방지) — 별도의 존재 확인 없이 바로 재설정 메일을 요청한다.
         const result = await sendPasswordReset(email)
 

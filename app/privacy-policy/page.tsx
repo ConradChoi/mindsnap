@@ -24,13 +24,10 @@ const COMPANY = {
 const EFFECTIVE_DATE = '2026년 9월 10일'
 const LAST_UPDATED = '2026년 9월 10일'
 
-// 국외 이전 관련 — Supabase 프로젝트 리전, AWS Amplify 리전을 확인해서 채운다.
-// (Supabase 대시보드 > Project Settings > General > Region,
-//  AWS 콘솔 > Amplify > 앱 > 리전)
+// 국외 이전 관련 — AWS 서버 리전(서울)과 Google Cloud 소재국가를 확인해서 채운다.
+// (AWS 콘솔 > 리전, 서비스 서버·데이터베이스·파일 저장소·웹 호스팅은 모두 서울 리전)
 const OVERSEAS = {
-  supabaseCountry: '미국 (운영사 Supabase, Inc. 소재국가 — 데이터베이스 서버 자체는 대한민국 서울 리전에 위치)',
-  supabaseContact: 'https://supabase.com/privacy',
-  awsCountry: '미국 (운영사 Amazon Web Services, Inc. 소재국가 — 호스팅 서버 자체는 대한민국 서울 리전에 위치)',
+  awsCountry: '미국 (운영사 Amazon Web Services, Inc. 소재국가 — 서버·데이터베이스·파일 저장소 및 호스팅 서버 자체는 대한민국 서울 리전에 위치)',
   awsContact: 'https://aws.amazon.com/privacy',
   googleCloudCountry: '미국 (운영사 Google LLC 소재국가)',
   googleCloudContact: 'https://cloud.google.com/terms/cloud-privacy-notice',
@@ -116,12 +113,13 @@ export default function PrivacyPolicyPage() {
         <CardContent className="space-y-6">
           <Section title="1. 회원 가입 및 계정 관리">
             <ItemBlock
-              title="이메일로 가입하는 경우"
+              title="이메일 계정으로 로그인하는 경우(기존 가입자)"
               rows={[
                 ['필수', '이메일 주소, 비밀번호(일방향 암호화되어 저장되며 회사는 평문을 알 수 없습니다)'],
                 ['선택', '닉네임(표시 이름)'],
               ]}
             />
+            <p>새 이메일 가입은 받지 않습니다.</p>
             <ItemBlock
               title="소셜 계정(Google, Apple)으로 가입·로그인하는 경우"
               rows={[
@@ -260,16 +258,9 @@ export default function PrivacyPolicyPage() {
             반영하고 있습니다.
           </p>
           <ItemBlock
-            title="Supabase, Inc."
-            rows={[
-              ['위탁 업무', '회원 인증, 데이터베이스 운영, 사진·음성 파일 저장 등 서비스 백엔드 인프라 제공'],
-              ['보유기간', '위탁계약 종료 시 또는 제3조의 보유기간 종료 시까지'],
-            ]}
-          />
-          <ItemBlock
             title="Amazon Web Services, Inc."
             rows={[
-              ['위탁 업무', '웹 서비스 호스팅(AWS Amplify Hosting)'],
+              ['위탁 업무', '서비스 서버·데이터베이스 운영, 사진·음성 파일 저장, 안내 메일 발송, 웹 서비스 호스팅(AWS 서울 리전)'],
               ['보유기간', '위탁계약 종료 시 또는 제3조의 보유기간 종료 시까지'],
             ]}
           />
@@ -299,23 +290,12 @@ export default function PrivacyPolicyPage() {
             개인정보처리방침에 공개합니다.
           </p>
           <ItemBlock
-            title="Supabase, Inc."
-            rows={[
-              ['이전 국가', OVERSEAS.supabaseCountry],
-              ['이전 항목', '제1조에 기재된 계정 정보, 이용자가 작성한 기록 및 첨부 파일, 활동 기록 전부'],
-              ['이전 일시·방법', '서비스 이용 시점에 정보통신망을 통해 암호화된 상태로 전송'],
-              ['이용 목적', '회원 인증, 데이터베이스 및 파일 저장 등 서비스 백엔드 인프라 제공'],
-              ['보유기간', '위탁계약 종료 시 또는 제3조의 보유기간 종료 시까지'],
-              ['연락처', OVERSEAS.supabaseContact],
-            ]}
-          />
-          <ItemBlock
             title="Amazon Web Services, Inc."
             rows={[
               ['이전 국가', OVERSEAS.awsCountry],
-              ['이전 항목', '웹 접속 과정에서 처리되는 접속 기록(IP 주소, 요청 정보 등)'],
+              ['이전 항목', '제1조에 기재된 계정 정보, 이용자가 작성한 기록 및 첨부 파일, 활동 기록, 접속 기록'],
               ['이전 일시·방법', '웹 서비스 접속 시점에 정보통신망을 통해 전송'],
-              ['이용 목적', '웹 서비스 호스팅 및 보안'],
+              ['이용 목적', '서비스 서버·데이터베이스·파일 저장·메일 발송·웹 호스팅'],
               ['보유기간', '위탁계약 종료 시 또는 호스팅 사업자의 로그 보관 정책에 따른 기간까지'],
               ['연락처', OVERSEAS.awsContact],
             ]}

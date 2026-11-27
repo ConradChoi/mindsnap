@@ -1,9 +1,9 @@
 // T3: 날짜 변환 단일 계층
 //
-// Supabase(Postgres)는 timestamptz 컬럼을 항상 ISO 8601 문자열로 반환한다(Date 인스턴스가 아님).
+// API는 날짜를 항상 ISO 8601 문자열로 돌려준다(Date 인스턴스가 아님).
 // 예전 Firebase 코드는 `instanceof Date ? ... : new Date(...)` 패턴을 8곳 이상 복붙해서
 // (Firestore Timestamp / 캐시된 Date / 문자열이 뒤섞여 나올 수 있었기 때문에) 계속 버그가 났다.
-// Supabase 전환 이후에는 "DB 응답은 항상 string, 앱에서는 항상 Date" 라는 단일 규칙만 지키면
+// 지금은 "API 응답은 항상 string, 앱에서는 항상 Date" 라는 단일 규칙만 지키면
 // 되므로, 변환 로직을 이 파일 하나로 모은다. 다른 곳에서 `new Date(row.xxx)`를 직접 호출하지 않는다.
 
 export const toDate = (value: string | null | undefined): Date | undefined => {
