@@ -123,7 +123,9 @@ export default function EditProfilePage() {
       await checkNicknameEligibility()
     } catch (error) {
       console.error('닉네임 변경 오류:', error)
-      setNicknameError('닉네임 변경 중 오류가 발생했습니다.')
+      setNicknameError(
+        error instanceof Error && error.message ? error.message : '닉네임 변경 중 오류가 발생했습니다.'
+      )
     } finally {
       setIsLoading(false)
     }

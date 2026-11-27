@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { Suspense, useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -8,17 +8,14 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Mail, Lock, Eye, EyeOff, ArrowRight, CheckCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { signInWithEmail, signUpWithEmail, signInWithProvider, type SocialProvider } from '@/lib/auth'
+import { signInWithEmail, signInWithProvider, confirmPasswordReset, subscribeToAuthErrors, type SocialProvider } from '@/lib/auth'
+import { oauthErrorMessage } from '@/lib/api/auth-api'
 import EmailFindModal from '@/components/EmailFindModal'
 import { useAuth } from '@/contexts/AuthContext'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
 
-// 카카오는 이메일 동의항목이 "비즈 앱 전환" 후에만 신청 가능해(카카오 정책) 현재 Supabase에서
-// 비활성화 상태다. 코드는 남겨두고 버튼만 숨긴다 — 비즈 앱 전환 완료되면 이 값만 true로 바꾸면 된다.
-const SHOW_KAKAO_LOGIN = false
-
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { user } = useAuth()
@@ -26,13 +23,12 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [isSignUp, setIsSignUp] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [autoLogin, setAutoLogin] = useState(false)
-  // 회원가입 시 개인정보 수집·이용 동의 및 만 14세 이상 확인 (개인정보 보호법 제15조·제22조의2).
-  // 동의 없이 가입을 진행하면 개인정보를 적법한 근거 없이 수집하게 되므로 필수 체크로 둔다.
-  const [agreedToPolicy, setAgreedToPolicy] = useState(false)
+  const resetToken = searchParams.get('reset') === 'true' ? searchParams.get('token') : null
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [isEmailFindModalOpen, setIsEmailFindModalOpen] = useState(false)
   const [isPasswordResetModalOpen, setIsPasswordResetModalOpen] = useState(false)
   const [modalMode, setModalMode] = useState<'email-find' | 'password-reset'>('email-find')
@@ -63,24 +59,27 @@ export default function LoginPage() {
     }
   }, [])
 
-  // 이메일 인증 완료 상태 확인
+  // 소셜 로그인 실패로 돌아온 경우(?error=<code>): 문구를 보여 주고 주소에서 지운다.
   useEffect(() => {
-    const verified = searchParams.get('verified')
-    if (verified === 'true') {
-      setSuccess('이메일 인증이 완료되었습니다. 로그인해주세요.')
-      // URL에서 verified 파라미터 제거
+    const code = searchParams.get('error')
+    if (code) {
+      setError(oauthErrorMessage(code))
       router.replace('/login')
     }
   }, [searchParams, router])
+
+  // 앱 딥링크로 돌아온 소셜 로그인 오류도 같은 칸에 보여 준다.
+  useEffect(() => {
+    return subscribeToAuthErrors((message) => {
+      setError(message)
+      setIsLoading(false)
+    })
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!email || !password) {
       setError('이메일과 비밀번호를 입력해주세요.')
-      return
-    }
-    if (isSignUp && !agreedToPolicy) {
-      setError('만 14세 이상 여부 확인 및 개인정보처리방침 동의가 필요합니다.')
       return
     }
 
@@ -89,38 +88,14 @@ export default function LoginPage() {
     setSuccess('')
 
     try {
-      if (isSignUp) {
-        // 회원가입
-        const result = await signUpWithEmail(email, password)
-        if (result.error) {
-          setError(result.error)
-        } else if (result.session) {
-          // Supabase의 "Confirm email"이 꺼져 있으면 가입과 동시에 로그인 상태가 된다.
-          setSuccess('회원가입이 완료되었습니다. 바로 이용하실 수 있어요.')
-          setTimeout(() => {
-            router.push('/')
-          }, 1000)
-        } else {
-          // Confirm email이 켜져 있는 경우에만 인증 메일 확인 안내가 필요하다.
-          setSuccess('회원가입이 완료되었습니다. 이메일을 확인하여 인증을 완료해주세요.')
-          // 회원가입 성공 후 입력 필드 초기화
-          setEmail('')
-          setPassword('')
-          setShowPassword(false)
-          setIsSignUp(false)
-        }
+      const result = await signInWithEmail(email, password)
+      if (result.error) {
+        setError(result.error)
       } else {
-        // 로그인
-        const result = await signInWithEmail(email, password)
-        if (result.error) {
-          // lib/auth.ts의 translateAuthError가 이미 한글 메시지로 변환해서 반환한다
-          setError(result.error)
-        } else {
-          setSuccess('로그인되었습니다.')
-          setTimeout(() => {
-            router.push('/')
-          }, 1000)
-        }
+        setSuccess('로그인되었습니다.')
+        setTimeout(() => {
+          router.push('/')
+        }, 1000)
       }
     } catch (error) {
       setError('오류가 발생했습니다. 다시 시도해주세요.')
@@ -134,7 +109,7 @@ export default function LoginPage() {
     setSuccess('')
     setIsLoading(true)
     const result = await signInWithProvider(provider)
-    // 웹: 성공 시 Supabase가 즉시 페이지 자체를 리다이렉트하므로 별도 처리가 필요 없다.
+    // 웹: 성공 시 곧바로 페이지 자체가 소셜 로그인 주소로 이동하므로 별도 처리가 필요 없다.
     // 네이티브: 성공 시 시스템 브라우저가 뜬 상태라, 로그인 완료/취소 여부는 아래
     // browserFinished 리스너와 위쪽의 user 상태 useEffect가 각각 처리한다.
     if (result.error) {
@@ -143,15 +118,34 @@ export default function LoginPage() {
     }
   }
 
-  const toggleSignUpMode = () => {
-    setIsSignUp(!isSignUp)
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!resetToken) return
+    if (newPassword.length < 6) {
+      setError('비밀번호는 6자 이상이어야 합니다.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setError('비밀번호가 일치하지 않습니다.')
+      return
+    }
+    setIsLoading(true)
     setError('')
-    setSuccess('')
-    // 모드 전환 시 입력 필드 초기화
-    setEmail('')
-    setPassword('')
-    setShowPassword(false)
-    setAgreedToPolicy(false)
+    try {
+      const result = await confirmPasswordReset(resetToken, newPassword)
+      if (result.error) {
+        setError(result.error)
+      } else {
+        setNewPassword('')
+        setConfirmPassword('')
+        setSuccess('비밀번호가 변경되었습니다. 새 비밀번호로 로그인해 주세요.')
+        router.replace('/login')
+      }
+    } catch {
+      setError('오류가 발생했습니다. 다시 시도해주세요.')
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -166,15 +160,61 @@ export default function LoginPage() {
           <p className="text-muted-foreground text-lg">마음을 기록하고 성장하는 시간</p>
         </div>
 
-        {/* 로그인/회원가입 폼 */}
+        {/* 로그인 폼 */}
         <Card>
           <CardHeader>
             <CardTitle className="text-center">
-              {isSignUp ? '회원가입' : '로그인'}
+              {resetToken ? '새 비밀번호 설정' : '로그인'}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {/* SNS 로그인 — 각 플랫폼 개발자 계정 등록 및 Supabase 연결 전까지는 클릭 시 에러가 표시된다 */}
+            {resetToken ? (
+              <form onSubmit={handleResetSubmit} className="space-y-4">
+                <div className="space-y-2">
+                  <label htmlFor="newPassword" className="text-sm font-medium">
+                    새 비밀번호
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input
+                      id="newPassword"
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="새 비밀번호를 입력하세요 (6자 이상)"
+                      className="pl-10 h-12"
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="confirmNewPassword" className="text-sm font-medium">
+                    새 비밀번호 확인
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input
+                      id="confirmNewPassword"
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="새 비밀번호를 한 번 더 입력하세요"
+                      className="pl-10 h-12"
+                      required
+                    />
+                  </div>
+                </div>
+                {error && (
+                  <div className="text-red-600 text-sm bg-red-50 p-3 rounded-md">
+                    {error}
+                  </div>
+                )}
+                <Button type="submit" disabled={isLoading} className="w-full h-12 text-lg">
+                  {isLoading ? '변경 중...' : '비밀번호 변경'}
+                </Button>
+              </form>
+            ) : (
+            <>
             <div className="space-y-2">
               <Button
                 type="button"
@@ -194,17 +234,6 @@ export default function LoginPage() {
               >
                 Apple로 계속하기
               </Button>
-              {SHOW_KAKAO_LOGIN && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isLoading}
-                  onClick={() => handleSocialLogin('kakao')}
-                  className="w-full h-12 bg-[#FEE500] text-black border-[#FEE500] hover:bg-[#FDD800] hover:text-black"
-                >
-                  카카오로 계속하기
-                </Button>
-              )}
             </div>
 
             <div className="relative my-6">
@@ -277,28 +306,6 @@ export default function LoginPage() {
                 </div>
               )}
 
-              {/* 회원가입 필수 동의 — 만 14세 미만 아동은 가입할 수 없으며(개인정보 보호법 제22조의2),
-                  개인정보 수집·이용에 대한 동의를 받은 뒤에만 계정을 생성한다. */}
-              {isSignUp && (
-                <div className="flex items-start space-x-2 rounded-md bg-muted/50 p-3">
-                  <Checkbox
-                    id="agreeToPolicy"
-                    checked={agreedToPolicy}
-                    onCheckedChange={(checked) => setAgreedToPolicy(checked as boolean)}
-                    className="mt-0.5"
-                  />
-                  {/* 링크를 label 안에 넣으면 링크 클릭 시 체크박스까지 토글되므로 형제 요소로 분리한다 */}
-                  <div className="text-sm text-muted-foreground leading-relaxed">
-                    <label htmlFor="agreeToPolicy" className="cursor-pointer">
-                      [필수] 만 14세 이상이며, 개인정보 수집·이용에 동의합니다.
-                    </label>{' '}
-                    <Link href="/privacy-policy" className="text-primary underline underline-offset-2">
-                      개인정보처리방침 보기
-                    </Link>
-                  </div>
-                </div>
-              )}
-
               {/* 제출 버튼 */}
               <Button
                 type="submit"
@@ -308,18 +315,18 @@ export default function LoginPage() {
                 {isLoading ? (
                   <div className="flex items-center space-x-2">
                     <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                    <span>{isSignUp ? '가입 중...' : '로그인 중...'}</span>
+                    <span>로그인 중...</span>
                   </div>
                 ) : (
                   <div className="flex items-center space-x-2">
-                    <span>{isSignUp ? '회원가입' : '로그인'}</span>
+                    <span>로그인</span>
                     <ArrowRight className="w-4 h-4" />
                   </div>
                 )}
               </Button>
 
-              {/* 자동로그인 및 찾기 링크 (로그인 모드에서만 표시) */}
-              {!isSignUp && (
+              {/* 자동로그인 및 찾기 링크 */}
+              {(
                 <div className="flex items-center justify-between text-sm">
                   <div className="flex items-center space-x-2">
                     <Checkbox
@@ -357,16 +364,9 @@ export default function LoginPage() {
                 </div>
               )}
 
-              {/* 모드 전환 버튼 */}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={toggleSignUpMode}
-                className="w-full h-12"
-              >
-                {isSignUp ? '이미 계정이 있으신가요? 로그인' : '계정이 없으신가요? 회원가입'}
-              </Button>
             </form>
+            </>
+            )}
           </CardContent>
         </Card>
 
@@ -389,5 +389,13 @@ export default function LoginPage() {
         mode={modalMode}
       />
     </div>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginContent />
+    </Suspense>
   )
 }
