@@ -48,14 +48,13 @@ export default function DailyMoodPage() {
       const result = await createMoodRecord(moodData)
       console.log('마음 기록 저장 성공:', result)
       
-      // 성공 시 저널 > 마음 탭으로 이동
+      // 성공 시 저널 > 마음 탭으로 이동. 이동할 때까지 버튼을 막아 두어 두 번 저장되지 않게 한다
       setTimeout(() => {
         router.push('/journal?tab=mood')
       }, 1000)
     } catch (error) {
       console.error('Error saving mood:', error)
       alert('마음 기록 저장에 실패했습니다. 다시 시도해주세요.')
-    } finally {
       setIsSubmitting(false)
     }
   }

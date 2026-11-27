@@ -214,14 +214,13 @@ export default function RememberTodayPage() {
       const result = await createRememberToday(rememberData)
       console.log('기억하기 저장 성공:', result)
 
-      // 성공 시 저널 > 오늘 탭으로 이동
+      // 성공 시 저널 > 오늘 탭으로 이동. 이동할 때까지 버튼을 막아 두어 두 번 저장되지 않게 한다
       setTimeout(() => {
         router.push('/journal?tab=remember')
       }, 2000)
     } catch (error) {
       console.error('Error saving memory:', error)
       alert('기억하기 저장에 실패했습니다. 다시 시도해주세요.')
-    } finally {
       setIsSubmitting(false)
     }
   }
