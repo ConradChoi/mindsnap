@@ -239,4 +239,4 @@ SSM 이름(설계 README 예시를 그대로 씀):
 
 | 일시(KST) | 대상 | 작업 종류 | 조회·변경 범위 |
 |---|---|---|---|
-| | | | |
+| 11-27 12:37 | WAS `YLIA_WAS_01` | 조회(1-1) | `free -m`: available 926MB, 스왑 333MB 사용. 3000번대 열린 포트는 3000(ShapeTest Java)·3200(bara-edu, 사설 IP `172.31.40.191`)뿐 → 3300 비어 있음. Node v22.23.2, 디스크 / 28G 중 21G 여유(28%). `bara-edu-api` active. `/app`에 bara-edu·shapetest, `mindsnap` 계정 없음. 변경 없음 |
