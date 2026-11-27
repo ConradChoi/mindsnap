@@ -1,247 +1,187 @@
-import type { Session, User as SupabaseUser } from '@supabase/supabase-js'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
-import { supabase } from './supabase'
-import { updateUserNickname } from './supabase-service'
 import { logUserActivity, ACTIVITY_ACTIONS, ACTIVITY_CATEGORIES } from './analytics'
+import { getApi, API_BASE_URL } from './api/instance'
+import { ApiError, INTERNAL_MESSAGE } from './api/errors'
+import { challengeS256, createVerifier } from './api/pkce'
+import type { MeUser } from './api/session'
+import {
+  changePassword,
+  confirmPasswordReset as confirmPasswordResetApi,
+  deleteAccountApi,
+  exchangeCode,
+  loginWithPassword,
+  logout,
+  oauthErrorMessage,
+  oauthStartUrl,
+  requestPasswordReset,
+  updateDisplayName,
+} from './api/auth-api'
 
 // 네이티브 앱(Capacitor) 소셜 로그인 완료 후 시스템 브라우저가 돌아오는 커스텀 URL 스킴.
-// Supabase 대시보드(Authentication > URL Configuration > Redirect URLs)에 동일한 값이
-// 등록되어 있어야 한다.
 const NATIVE_AUTH_REDIRECT_URL = 'io.ylia.mindsnap://auth-callback'
+const PKCE_KEY = 'mindsnap.pkce'
+const PKCE_MAX_AGE_MS = 30 * 60 * 1000
 
-// Supabase Auth 에러 메시지를 한글 안내 문구로 변환한다.
-// Supabase가 반환하는 원문 메시지는 영어 고정이라(버전에 따라 표현이 조금씩 다를 수 있어
-// 정확히 일치하는 문자열보다는 핵심 키워드로 매칭한다), 화면에는 이 함수를 거친 값만 노출한다.
-const translateAuthError = (error: { message?: string } | null | undefined): string => {
-  const original = error?.message ?? ''
+export type SocialProvider = 'google' | 'apple'
 
-  // 이미 한글 메시지(우리 코드에서 throw한 Error 등)라면 그대로 둔다 —
-  // 안 그러면 알려진 패턴에 안 걸릴 때 아래 기본 문구로 덮어써서 오히려 정보가 사라진다.
-  if (/[가-힣]/.test(original)) {
-    return original
-  }
+// 화면에는 서버의 한국어 message(ApiError)를 그대로 보여 주고, 그 밖의 오류는 일반 문구로 바꾼다.
+const errorMessage = (error: unknown): string => (error instanceof ApiError ? error.message : INTERNAL_MESSAGE)
 
-  const message = original.toLowerCase()
-
-  if (message.includes('invalid login credentials')) {
-    return '이메일 또는 비밀번호가 올바르지 않습니다.'
-  }
-  if (message.includes('email rate limit') || message.includes('over_email_send_rate_limit')) {
-    return '이메일 발송 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.'
-  }
-  if (message.includes('for security purposes') && message.includes('seconds')) {
-    return '보안을 위해 잠시 후 다시 시도해주세요.'
-  }
-  if (message.includes('user already registered') || message.includes('already registered')) {
-    return '이미 가입된 이메일입니다.'
-  }
-  if (message.includes('email not confirmed')) {
-    return '이메일 인증이 완료되지 않았습니다. 메일함을 확인해주세요.'
-  }
-  if (message.includes('password should be at least')) {
-    return '비밀번호는 최소 6자 이상이어야 합니다.'
-  }
-  if (message.includes('unable to validate email address') || message.includes('invalid email')) {
-    return '올바른 이메일 형식이 아닙니다.'
-  }
-  if (message.includes('new password should be different')) {
-    return '새 비밀번호는 이전 비밀번호와 달라야 합니다.'
-  }
-  if (message.includes('network') || message.includes('fetch failed')) {
-    return '네트워크 연결을 확인해주세요.'
-  }
-
-  return '요청 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.'
-}
-
-// 인증 상태 관리 (Supabase는 onAuthStateChange로 세션 변화를 알려준다)
-export const subscribeToAuthChanges = (callback: (user: SupabaseUser | null) => void) => {
-  const { data: listener } = supabase.auth.onAuthStateChange((_event, session: Session | null) => {
-    callback(session?.user ?? null)
-  })
-
-  // Firebase의 onAuthStateChanged와 동일하게 "unsubscribe 함수"를 반환한다
-  return () => listener.subscription.unsubscribe()
+// 인증 상태 구독. 구독 즉시 현재 값을 1회 알려 준다.
+export const subscribeToAuthChanges = (callback: (user: MeUser | null) => void) => {
+  const store = getApi().store
+  callback(store.get()?.user ?? null)
+  return store.subscribe((session) => callback(session?.user ?? null))
 }
 
 // 이메일/비밀번호로 로그인
-export const signInWithEmail = async (email: string, password: string) => {
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password })
-
-  if (error) {
-    return { user: null, error: translateAuthError(error) }
+export const signInWithEmail = async (email: string, password: string): Promise<{ user: MeUser | null; error: string | null }> => {
+  try {
+    const session = await loginWithPassword(getApi(), email, password)
+    await logUserActivity(session.user.id, ACTIVITY_ACTIONS.LOGIN, ACTIVITY_CATEGORIES.AUTH, {
+      email,
+      loginMethod: 'email_password',
+    })
+    return { user: session.user, error: null }
+  } catch (error) {
+    return { user: null, error: errorMessage(error) }
   }
-
-  await logUserActivity(data.user.id, ACTIVITY_ACTIONS.LOGIN, ACTIVITY_CATEGORIES.AUTH, {
-    email,
-    loginMethod: 'email_password',
-  })
-
-  return { user: data.user, error: null }
 }
 
-// SNS(OAuth) 로그인/회원가입 — Google/Apple/Kakao 공통.
-// Supabase가 세 provider 모두 기본 지원하지만, 각 플랫폼(Google Cloud Console / Apple Developer /
-// Kakao Developers)에서 앱을 등록하고 발급받은 키를 Supabase 대시보드(Authentication > Providers)에
-// 연결해야 실제로 동작한다. 코드는 그 등록 여부와 무관하게 미리 준비해두는 것.
-// 리다이렉트 방식이라 여기서 로그인 성공 여부를 바로 알 수 없다 — 세션 발급은 페이지 복귀 후
-// AuthContext의 onAuthStateChange(subscribeToAuthChanges)가 처리한다.
-export type SocialProvider = 'google' | 'apple' | 'kakao'
+// 소셜 로그인 오류를 로그인 화면에 알리는 구독(앱 딥링크 경로는 화면이 직접 받지 못한다).
+const authErrorListeners = new Set<(message: string) => void>()
+export const subscribeToAuthErrors = (callback: (message: string) => void) => {
+  authErrorListeners.add(callback)
+  return () => {
+    authErrorListeners.delete(callback)
+  }
+}
+const emitAuthError = (message: string) => {
+  Array.from(authErrorListeners).forEach((l) => l(message))
+}
 
-export const signInWithProvider = async (provider: SocialProvider) => {
-  // 네이티브 앱: Google이 임베디드 웹뷰 내 OAuth 로그인을 정책상 차단하기 때문에(Apple도 동일하게
-  // 권장), Capacitor WebView 안에서 바로 리다이렉트하지 않고 시스템 브라우저(SFSafariViewController/
-  // Custom Tabs)를 띄운다. 로그인 완료 후에는 커스텀 URL 스킴 딥링크로 앱에 돌아오고,
-  // handleNativeAuthDeepLink()가 code를 세션으로 교환한다.
-  if (Capacitor.isNativePlatform()) {
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: {
-        redirectTo: NATIVE_AUTH_REDIRECT_URL,
-        skipBrowserRedirect: true,
-      },
-    })
+const readPkce = (): { verifier: string; provider: SocialProvider } | null => {
+  try {
+    const raw = window.localStorage.getItem(PKCE_KEY)
+    if (!raw) return null
+    const v = JSON.parse(raw)
+    if (!v || typeof v.verifier !== 'string' || (v.provider !== 'google' && v.provider !== 'apple')) return null
+    if (typeof v.createdAt !== 'number' || Date.now() - v.createdAt > PKCE_MAX_AGE_MS) return null
+    return { verifier: v.verifier, provider: v.provider }
+  } catch {
+    return null
+  }
+}
+const clearPkce = () => {
+  try {
+    window.localStorage.removeItem(PKCE_KEY)
+  } catch {
+    // ignore
+  }
+}
 
-    if (error || !data.url) {
-      return { error: translateAuthError(error) }
+// 소셜 로그인 시작. PKCE verifier를 임시 저장하고 웹은 이 창을, 앱은 시스템 브라우저를 API 시작 주소로 보낸다.
+// 돌아오는 곳(웹 /auth/callback, 앱 딥링크)에서 completeWebOAuth·handleNativeAuthDeepLink가 코드를 교환한다.
+export const signInWithProvider = async (provider: SocialProvider): Promise<{ error: string | null }> => {
+  try {
+    const verifier = createVerifier()
+    const challenge = await challengeS256(verifier)
+    window.localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, provider, createdAt: Date.now() }))
+
+    if (Capacitor.isNativePlatform()) {
+      await Browser.open({ url: oauthStartUrl(API_BASE_URL, provider, 'native', challenge), presentationStyle: 'popover' })
+      return { error: null }
     }
 
-    await Browser.open({ url: data.url, presentationStyle: 'popover' })
+    window.location.href = oauthStartUrl(API_BASE_URL, provider, 'web', challenge)
     return { error: null }
+  } catch {
+    clearPkce()
+    return { error: oauthErrorMessage(null) }
   }
-
-  // 웹: 기존과 동일하게 현재 페이지 자체가 리다이렉트된다.
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/` : undefined
-
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider,
-    options: { redirectTo },
-  })
-
-  if (error) {
-    return { error: translateAuthError(error) }
-  }
-
-  return { error: null }
 }
 
-// 네이티브 앱에서 소셜 로그인 완료 후 돌아온 딥링크(io.ylia.mindsnap://auth-callback?code=...)를
-// 처리한다. AuthContext가 @capacitor/app의 appUrlOpen 이벤트에서 호출한다.
-// 반환값은 "이 URL이 우리 딥링크였는지" 여부 — appUrlOpen은 다른 목적의 딥링크에도 발생할 수 있어
-// 호출부에서 이 값으로 추가 처리(예: 다른 라우팅) 여부를 판단할 수 있게 한다.
+// 돌아온 코드를 세션으로 교환한다(웹·앱 공통). 성공·실패와 상관없이 임시 PKCE 값은 지운다.
+const finishOAuth = async (params: URLSearchParams): Promise<{ error: string | null }> => {
+  const errorCode = params.get('error')
+  const code = params.get('code')
+  const pkce = readPkce()
+  clearPkce()
+  if (errorCode) return { error: oauthErrorMessage(errorCode) }
+  if (!code || !pkce) return { error: oauthErrorMessage(null) }
+  try {
+    const session = await exchangeCode(getApi(), code, pkce.verifier)
+    await logUserActivity(session.user.id, ACTIVITY_ACTIONS.LOGIN, ACTIVITY_CATEGORIES.AUTH, { loginMethod: pkce.provider })
+    return { error: null }
+  } catch (error) {
+    return { error: errorMessage(error) }
+  }
+}
+
+// 웹: /auth/callback?code=…|error=… 로 돌아왔을 때 호출한다.
+export const completeWebOAuth = (params: URLSearchParams) => finishOAuth(params)
+
+// 네이티브 앱에서 소셜 로그인 완료 후 돌아온 딥링크(io.ylia.mindsnap://auth-callback?code=...)를 처리한다.
+// 반환값은 "이 URL이 우리 딥링크였는지" 여부. URL·코드는 로그에 남기지 않는다.
 export const handleNativeAuthDeepLink = async (url: string): Promise<boolean> => {
   if (!url.startsWith(NATIVE_AUTH_REDIRECT_URL)) {
     return false
   }
 
   try {
-    const code = new URL(url).searchParams.get('code')
-    if (!code) {
-      console.warn('네이티브 로그인 딥링크에 code 파라미터가 없습니다:', url)
-      return true
+    let params: URLSearchParams
+    try {
+      params = new URL(url).searchParams
+    } catch {
+      params = new URLSearchParams()
     }
-
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
-    if (error) {
-      console.error('네이티브 로그인 세션 교환 실패:', translateAuthError(error))
-    }
-  } catch (error) {
-    console.error('네이티브 로그인 딥링크 처리 중 오류:', error)
+    const result = await finishOAuth(params)
+    if (result.error) emitAuthError(result.error)
   } finally {
     // 시스템 브라우저(SFSafariViewController/Custom Tabs)가 열려 있었다면 닫는다.
-    // 이미 닫혀 있는 경우(사용자가 직접 닫음)에도 에러 없이 무시된다.
     await Browser.close().catch(() => undefined)
   }
 
   return true
 }
 
-// 이메일/비밀번호로 회원가입
-export const signUpWithEmail = async (email: string, password: string) => {
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/login?verified=true` : undefined
-
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: { emailRedirectTo: redirectTo },
-  })
-
-  if (error) {
-    return { user: null, session: null, error: translateAuthError(error) }
-  }
-
-  // profiles row는 DB 트리거(on_auth_user_created)가 자동 생성한다.
-  // 이메일 확인이 필요한 프로젝트 설정이면 이 시점에는 아직 세션이 없을 수 있어
-  // 활동 로그는 best-effort로만 남긴다.
-  if (data.user) {
-    await logUserActivity(data.user.id, ACTIVITY_ACTIONS.REGISTER, ACTIVITY_CATEGORIES.AUTH, {
-      email,
-      registrationMethod: 'email_password',
-    })
-  }
-
-  // Supabase 프로젝트의 "Confirm email"이 꺼져 있으면 signUp 시점에 session이 바로 발급된다
-  // (이메일 인증 없이 즉시 로그인 상태). 켜져 있으면 session이 null이라 인증 메일을 눌러야 한다.
-  // 화면에서는 이 값을 보고 "인증 메일을 확인하라"는 안내를 보여줄지 결정한다.
-  return { user: data.user, session: data.session, error: null }
-}
-
-// 비밀번호 재설정 이메일 발송
-// Supabase는 이메일 존재 여부와 무관하게 항상 성공 응답을 준다(계정 존재 여부 노출 방지).
-export const sendPasswordReset = async (email: string) => {
+// 비밀번호 재설정 메일 요청(계정 존재 여부와 무관하게 항상 성공 응답).
+export const sendPasswordReset = async (email: string): Promise<{ error: string | null }> => {
   try {
-    const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/login?reset=true` : undefined
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo })
-    if (error) return { error: translateAuthError(error) }
+    await requestPasswordReset(getApi(), email)
     return { error: null }
-  } catch (error: any) {
-    console.error('Error sending password reset email:', error)
-    return { error: translateAuthError(error) }
+  } catch (error) {
+    return { error: errorMessage(error) }
   }
 }
 
-// 로그아웃
-export const signOutUser = async () => {
+// 메일 링크의 token으로 새 비밀번호 설정
+export const confirmPasswordReset = async (token: string, newPassword: string): Promise<{ error: string | null }> => {
   try {
-    const { data } = await supabase.auth.getUser()
-    const user = data.user
+    await confirmPasswordResetApi(getApi(), token, newPassword)
+    return { error: null }
+  } catch (error) {
+    return { error: errorMessage(error) }
+  }
+}
 
-    // activity_log에 로그는 반드시 signOut 전에 남겨야 한다. RLS 정책(activity_log_insert_own)이
-    // "본인 인증된 사용자만 insert 가능"이라, signOut 이후에는 세션이 이미 사라져서
-    // 이 insert가 항상 RLS 위반으로 실패한다.
+// 로그아웃. 활동 기록은 세션이 있을 때(로그아웃 전에) 남긴다.
+export const signOutUser = async (): Promise<{ error: string | null }> => {
+  try {
+    const user = getApi().store.get()?.user
     if (user) {
       await logUserActivity(user.id, ACTIVITY_ACTIONS.LOGOUT, ACTIVITY_CATEGORIES.AUTH, { email: user.email })
     }
-
-    const { error } = await supabase.auth.signOut()
-    if (error) return { error: translateAuthError(error) }
-
+    await logout(getApi())
     return { error: null }
-  } catch (error: any) {
-    return { error: translateAuthError(error) }
+  } catch (error) {
+    return { error: errorMessage(error) }
   }
 }
 
-// 현재 사용자 가져오기 (Supabase는 세션 조회가 비동기라 Firebase와 달리 Promise를 반환한다)
-export const getCurrentUser = async (): Promise<SupabaseUser | null> => {
-  const { data } = await supabase.auth.getUser()
-  return data.user
-}
-
-export const isUserAuthenticated = async (): Promise<boolean> => {
-  return !!(await getCurrentUser())
-}
-
-// 이메일 찾기 기능은 Supabase 구조상 안전하게 구현할 수 없어 비활성화한다.
-// (RLS로 보호되는 anon 클라이언트에서 "이 이메일이 가입되어 있는가"를 조회하는 것 자체가
-//  계정 존재 여부를 노출하는 이메일 enumeration 취약점이 되기 때문. 기존 Firebase 구현도
-//  브라우저에 인증번호를 그대로 표시하는 방식이라 실질적인 보안 기능은 아니었음.)
-// 대안: "비밀번호 찾기"만 지원한다 (sendPasswordReset은 계정 존재 여부를 노출하지 않는다).
-export const checkEmailExists = async (_email: string): Promise<boolean> => {
-  return false
-}
-
+// 이메일 찾기 기능은 계정 존재 여부 노출(enumeration) 위험이 있어 비활성화한다.
+// 대안: "비밀번호 찾기"만 지원한다(sendPasswordReset은 계정 존재 여부를 노출하지 않는다).
 export const sendVerificationEmail = async (_email: string) => {
   return {
     success: false,
@@ -250,134 +190,57 @@ export const sendVerificationEmail = async (_email: string) => {
   }
 }
 
-export const generateVerificationCode = () => Math.floor(100000 + Math.random() * 900000).toString()
-
 export const verifyCode = (inputCode: string, storedCode: string) => inputCode === storedCode
 
-// 비밀번호 업데이트 (현재 비밀번호 재검증 후 변경)
-export const updatePassword = async (currentPassword: string, newPassword: string) => {
+// 비밀번호 변경(현재 비밀번호는 서버가 확인한다)
+export const updatePassword = async (currentPassword: string, newPassword: string): Promise<{ error: string | null }> => {
+  const user = getApi().store.get()?.user
   try {
-    const { data: userData } = await supabase.auth.getUser()
-    const user = userData.user
-    if (!user || !user.email) {
-      throw new Error('사용자 정보를 찾을 수 없습니다.')
+    await changePassword(getApi(), currentPassword, newPassword)
+    if (user) {
+      await logUserActivity(user.id, ACTIVITY_ACTIONS.CHANGE_PASSWORD, ACTIVITY_CATEGORIES.SETTINGS, { email: user.email, success: true })
     }
-
-    // 현재 비밀번호 재검증 (Firebase의 reauthenticateWithCredential에 대응)
-    const { error: reauthError } = await supabase.auth.signInWithPassword({
-      email: user.email,
-      password: currentPassword,
-    })
-    if (reauthError) {
-      return { error: '현재 비밀번호가 올바르지 않습니다.' }
-    }
-
-    const { error: updateError } = await supabase.auth.updateUser({ password: newPassword })
-    if (updateError) {
-      await logUserActivity(user.id, ACTIVITY_ACTIONS.CHANGE_PASSWORD, ACTIVITY_CATEGORIES.SETTINGS, {
-        email: user.email,
-        success: false,
-        error: updateError.message,
-      })
-      return { error: translateAuthError(updateError) }
-    }
-
-    await logUserActivity(user.id, ACTIVITY_ACTIONS.CHANGE_PASSWORD, ACTIVITY_CATEGORIES.SETTINGS, {
-      email: user.email,
-      success: true,
-    })
-
     return { error: null }
-  } catch (error: any) {
-    console.error('비밀번호 업데이트 오류:', error)
-    return { error: error.message ? translateAuthError(error) : '비밀번호 변경 중 오류가 발생했습니다.' }
+  } catch (error) {
+    const message = errorMessage(error)
+    if (user && !(error instanceof ApiError && error.code === 'invalid_credentials')) {
+      await logUserActivity(user.id, ACTIVITY_ACTIONS.CHANGE_PASSWORD, ACTIVITY_CATEGORIES.SETTINGS, { email: user.email, success: false, error: message })
+    }
+    return { error: message }
   }
 }
 
-// 회원탈퇴(계정 및 모든 기록 영구 삭제).
-// RLS는 하드 삭제를 허용하지 않으므로(0001_core_schema.sql 등 — DELETE 정책 없음),
-// 실제 삭제는 service_role 권한을 가진 Supabase Edge Function(supabase/functions/delete-account)이
-// 수행한다. 웹/네이티브 앱 모두 같은 Supabase 프로젝트 URL을 직접 호출하므로 플랫폼 분기가 필요
-// 없다(예전에는 Next.js API Route + AWS Amplify였으나, Amplify 콘솔 환경변수가 SSR 런타임에는
-// 전달되지 않는 문제로 Edge Function으로 이전했다).
-// 여기서는 현재 세션의 access token을 그 함수에 넘기고, 성공하면 로컬 세션을 정리한다.
+// 회원탈퇴(계정 및 모든 기록 영구 삭제). 성공하면 로컬 세션도 비워진다.
 export const deleteAccount = async (): Promise<{ error: string | null }> => {
   try {
-    const { data: sessionData } = await supabase.auth.getSession()
-    const accessToken = sessionData.session?.access_token
-    if (!accessToken) {
-      return { error: '로그인 정보를 확인할 수 없습니다. 다시 로그인 후 시도해주세요.' }
-    }
-
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '')
-    if (!supabaseUrl) {
-      throw new Error('NEXT_PUBLIC_SUPABASE_URL이 설정되지 않았습니다.')
-    }
-
-    const response = await fetch(`${supabaseUrl}/functions/v1/delete-account`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    })
-
-    let body: { error?: string; success?: boolean } | null = null
-    try {
-      body = await response.json()
-    } catch {
-      body = null
-    }
-
-    if (!response.ok || !body?.success) {
-      return { error: body?.error ?? '회원탈퇴 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.' }
-    }
-
-    // 서버에서 계정이 이미 삭제되었으므로 signOut의 activity_log 기록(RLS로 어차피 실패)은
-    // 건너뛰고, 로컬 세션만 정리한다.
-    await supabase.auth.signOut()
-
+    await deleteAccountApi(getApi())
     return { error: null }
-  } catch (error: any) {
-    console.error('회원탈퇴 처리 오류:', error)
-    return { error: translateAuthError(error) }
+  } catch (error) {
+    return { error: errorMessage(error) }
   }
 }
 
-// 프로필(닉네임) 업데이트
-export const updateProfile = async (profileData: { displayName?: string; photoURL?: string }) => {
-  try {
-    const { data: userData } = await supabase.auth.getUser()
-    const user = userData.user
-    if (!user) {
-      throw new Error('사용자 정보를 찾을 수 없습니다.')
-    }
+// 프로필(닉네임) 업데이트. 실패하면 서버의 한국어 문구로 throw한다(예: 30일 제한).
+export const updateProfile = async (profileData: { displayName?: string }) => {
+  const user = getApi().store.get()?.user
+  if (!user) {
+    throw new Error('사용자 정보를 찾을 수 없습니다.')
+  }
 
-    // Supabase Auth의 user_metadata에도 반영 (세션에서 바로 읽을 수 있도록)
-    const { error: authError } = await supabase.auth.updateUser({
-      data: { display_name: profileData.displayName },
-    })
-    if (authError) throw authError
-
-    if (profileData.displayName) {
-      const result = await updateUserNickname(user.id, profileData.displayName)
-      if (!result.success) {
-        console.error('닉네임 업데이트 실패:', result.error)
-      }
-
-      await logUserActivity(user.id, ACTIVITY_ACTIONS.CHANGE_NICKNAME, ACTIVITY_CATEGORIES.SETTINGS, {
-        email: user.email,
-        newNickname: profileData.displayName,
-        success: result.success,
-      })
-    }
-
-    await logUserActivity(user.id, ACTIVITY_ACTIONS.EDIT_PROFILE, ACTIVITY_CATEGORIES.SETTINGS, {
+  if (profileData.displayName) {
+    await updateDisplayName(getApi(), profileData.displayName)
+    await logUserActivity(user.id, ACTIVITY_ACTIONS.CHANGE_NICKNAME, ACTIVITY_CATEGORIES.SETTINGS, {
       email: user.email,
-      updatedFields: Object.keys(profileData),
+      newNickname: profileData.displayName,
       success: true,
     })
-
-    return { error: null }
-  } catch (error: any) {
-    console.error('프로필 업데이트 오류:', error)
-    return { error: translateAuthError(error) }
   }
+
+  await logUserActivity(user.id, ACTIVITY_ACTIONS.EDIT_PROFILE, ACTIVITY_CATEGORIES.SETTINGS, {
+    email: user.email,
+    updatedFields: Object.keys(profileData),
+    success: true,
+  })
+
+  return { error: null }
 }

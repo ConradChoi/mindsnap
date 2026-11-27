@@ -1,27 +1,24 @@
 'use client'
 
 import React, { createContext, useContext, useEffect, useState } from 'react'
-import type { User as SupabaseUser } from '@supabase/supabase-js'
 import { Capacitor } from '@capacitor/core'
 import { App as CapacitorApp } from '@capacitor/app'
 import { subscribeToAuthChanges, handleNativeAuthDeepLink } from '@/lib/auth'
+import { getApi } from '@/lib/api/instance'
+import { fetchMe } from '@/lib/api/auth-api'
+import type { MeUser } from '@/lib/api/session'
 
-// 화면 코드(9개 페이지, 58곳)가 Firebase의 `user.uid` 형태에 의존하고 있어,
-// Supabase User(`user.id`)를 그대로 노출하지 않고 얇은 shim으로 감싸서 페이지 변경을
-// 최소화한다. 이 shim 밖에서는 절대 Supabase User를 직접 다루지 않는다.
+// 화면 코드가 `user.uid` 형태에 의존하고 있어, API의 MeUser(`id`)를 그대로 노출하지 않고
+// 얇은 shim으로 감싼다.
 export interface AppUser {
   uid: string
   email: string | null
   displayName: string | null
 }
 
-const toAppUser = (user: SupabaseUser | null): AppUser | null => {
-  if (!user) return null
-  return {
-    uid: user.id,
-    email: user.email ?? null,
-    displayName: (user.user_metadata?.display_name as string | undefined) ?? null,
-  }
+const toAppUser = (me: MeUser | null): AppUser | null => {
+  if (!me) return null
+  return { uid: me.id, email: me.email, displayName: me.displayName }
 }
 
 interface AuthContextType {
@@ -46,24 +43,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<AppUser | null>(null)
   const [loading, setLoading] = useState(true)
 
+  // 처음 열 때 저장된 세션이 있으면 서버에 한 번 확인한다(401·갱신 실패 → 로그아웃 상태,
+  // 네트워크 실패 → 저장된 user 유지). 확인이 끝날 때까지 loading을 유지한다.
   useEffect(() => {
-    try {
-      const unsubscribe = subscribeToAuthChanges((supabaseUser) => {
-        setUser(toAppUser(supabaseUser))
-        setLoading(false)
-      })
+    let cancelled = false
+    const api = getApi()
+    const unsubscribe = subscribeToAuthChanges((me) => {
+      if (cancelled) return
+      setUser(toAppUser(me))
+    })
 
-      return () => unsubscribe()
-    } catch (error) {
-      console.warn('Supabase auth not configured, using empty auth state', error)
-      setUser(null)
-      setLoading(false)
+    const finish = () => {
+      if (!cancelled) setLoading(false)
+    }
+    if (api.store.get()) {
+      fetchMe(api).then(finish, finish)
+    } else {
+      finish()
+    }
+
+    return () => {
+      cancelled = true
+      unsubscribe()
     }
   }, [])
 
   // 네이티브 앱(iOS/Android)에서 소셜 로그인 완료 후 시스템 브라우저가 커스텀 URL 스킴으로
-  // 앱에 돌아올 때 발생하는 이벤트를 수신한다. 세션이 발급되면 위 subscribeToAuthChanges가
-  // 자동으로 user 상태를 갱신한다.
+  // 앱에 돌아올 때 발생하는 이벤트를 수신한다. 세션이 저장되면 위 구독이 user를 갱신한다.
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return
 
