@@ -6,7 +6,7 @@ import { ArrowLeft } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { getSnap } from '@/lib/supabase-service'
+import { getSnap } from '@/lib/data-service'
 import { Snap } from '@/lib/types'
 
 export default function SnapDetailPage() {

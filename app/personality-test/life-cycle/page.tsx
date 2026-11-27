@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { ChevronLeft, BarChart3, Star, CalendarDays } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
-import { createPersonalityTestResult, getPersonalityTestContent } from '@/lib/supabase-service'
+import { createPersonalityTestResult, getPersonalityTestContent } from '@/lib/data-service'
 import { calculateBirthCard, calculateCurrentAge, calculateFullLifeCycle, MAX_LIFE_CYCLE_AGE } from '@/lib/tarotLifeCycle'
 import LifeCycleChart from '@/components/LifeCycleChart'
 

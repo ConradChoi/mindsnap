@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ArrowLeft, Trash2, RotateCcw, Calendar, Heart, Camera } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
-import { getTrashItems, restoreTrashItem } from '@/lib/supabase-service'
+import { getTrashItems, restoreTrashItem } from '@/lib/data-service'
 import { TrashItem } from '@/lib/types'
 
 // T5: 휴지통은 localStorage가 아니라 DB의 deleted_at(소프트 삭제) 컬럼을 기준으로 조회한다.

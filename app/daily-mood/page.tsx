@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Heart, Calendar, Smile, Meh, Frown, Angry, Laugh } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { createMoodRecord } from '@/lib/supabase-service'
+import { createMoodRecord } from '@/lib/data-service'
 import { useAuth } from '@/contexts/AuthContext'
 import { MoodLevel } from '@/lib/types'
 

@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { DatePicker } from '@/components/ui/date-picker'
 import { Heart, Smile, Meh, Frown, Angry, Laugh, ArrowLeft, ArrowRight, CheckCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { createRememberToday } from '@/lib/supabase-service'
+import { createRememberToday } from '@/lib/data-service'
 import { useAuth } from '@/contexts/AuthContext'
 import { MoodLevel } from '@/lib/types'
 

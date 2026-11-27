@@ -17,7 +17,7 @@ import {
   deleteSnap,
   deleteMoodRecord,
   deleteRememberToday,
-} from '@/lib/supabase-service'
+} from '@/lib/data-service'
 import { useAuth } from '@/contexts/AuthContext'
 import { logPageView, logTabSwitch } from '@/lib/analytics'
 import { PersonalityTestResult, SentimentAnalysis, TEST_TYPE_LABELS } from '@/lib/types'

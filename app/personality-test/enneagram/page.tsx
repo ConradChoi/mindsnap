@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ChevronLeft, Users, Sparkles, ThumbsUp, ThumbsDown, TrendingUp } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
-import { createPersonalityTestResult, getPersonalityTestContent } from '@/lib/supabase-service'
+import { createPersonalityTestResult, getPersonalityTestContent } from '@/lib/data-service'
 
 interface EnneagramType {
   title: string

@@ -62,6 +62,8 @@ describe.each(SETS)('$base', ({ base, create, patch, field }) => {
     expect(two).toHaveLength(2);
     expect(two[0].created_at >= two[1].created_at).toBe(true);
     expect((await call('GET', `${base}?limit=0`, c.tokenB)).statusCode).toBe(400);
+    expect((await call('GET', `${base}?limit=1000`, c.tokenB)).statusCode).toBe(200);
+    expect((await call('GET', `${base}?limit=1001`, c.tokenB)).statusCode).toBe(400);
   });
 
   if (patch) {

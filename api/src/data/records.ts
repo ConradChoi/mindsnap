@@ -11,7 +11,7 @@ const tags = z.array(z.string().max(100)).max(50);
 const note = z.string().max(10_000).nullable();
 const mood = z.number().int().min(1).max(5);
 const text = z.string().max(1000);
-const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30) });
+const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(1000).default(30) });
 
 type Table = 'snaps' | 'mood_records' | 'remember_today';
 

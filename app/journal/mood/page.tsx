@@ -6,7 +6,7 @@ import { ArrowLeft, Smile, Meh, Frown, Angry, Laugh } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { getMoodRecord } from '@/lib/supabase-service'
+import { getMoodRecord } from '@/lib/data-service'
 import { MoodLevel, MoodRecord } from '@/lib/types'
 
 // 5단계 기분 척도 (1: 매우 우울 ~ 5: 매우 행복) - app/daily-mood/page.tsx와 동일한 값

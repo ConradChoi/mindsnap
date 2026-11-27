@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { getApi } from './api/instance'
 
 // 사용자 활동 타입 정의 (T6: IP 수집 중단, userAgent만 유지, 인증된 사용자만 기록)
 export interface UserActivity {
@@ -66,9 +66,8 @@ const getCurrentSessionId = (): string => {
   return sessionId
 }
 
-// 사용자 활동 로그 저장. 로그인하지 않은(anonymous) 이벤트는 더 이상 기록하지 않는다
-// (activity_log 테이블 RLS가 auth.uid() = user_id인 insert만 허용하므로, 실제로도
-// 비로그인 상태에서 호출하면 RLS 위반으로 조용히 실패한다).
+// 사용자 활동 로그 저장. 로그인하지 않은(anonymous) 이벤트는 기록하지 않는다.
+// userId는 서버로 보내지 않는다(서버가 토큰으로 판단). user_agent도 서버가 헤더로 저장한다.
 export const logUserActivity = async (
   userId: string,
   action: string,
@@ -78,15 +77,9 @@ export const logUserActivity = async (
   if (!userId || userId === 'anonymous') return
 
   try {
-    const { error } = await supabase.from('activity_log').insert({
-      user_id: userId,
-      action,
-      category,
-      details: details || {},
-      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
-      session_id: getCurrentSessionId(),
+    await getApi().request<void>('POST', '/v1/activity-log', {
+      body: { action, category, details: details || {}, sessionId: getCurrentSessionId() },
     })
-    if (error) throw error
   } catch (error) {
     console.error('Failed to log user activity:', error)
     // 로깅 실패해도 앱 동작에는 영향 없도록 무시한다

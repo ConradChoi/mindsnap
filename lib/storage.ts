@@ -1,84 +1,66 @@
-// T4: 사진/음성 Storage 업로드 + signed URL 발급
+// 사진/음성 업로드 + 서명 URL 발급 (새 API의 /v1/media/*).
 //
-// Private 버킷('media') + 경로 기반 RLS(`{user_id}/...`)를 사용한다.
-// DB(snaps.image_path/audio_path)에는 경로만 저장하고, 화면에 보여줄 때마다
-// signed URL을 발급한다(만료 시간 기본 1시간). signed URL 자체는 저장하지 않는다 —
-// blob: URL을 DB에 저장했던 원래 버그와 동일한 실수를 반복하지 않기 위함.
+// DB(snaps.image_path/audio_path)에는 경로만 저장하고, 화면에 보여줄 때마다 서명 URL을 받는다.
+// 서명 URL 자체는 저장하지 않는다.
 
-import { supabase } from './supabase'
+import { getApi } from './api/instance'
 
-const BUCKET = 'media'
-const DEFAULT_SIGNED_URL_TTL_SECONDS = 60 * 60 // 1시간
-
-const extensionFromMime = (mime: string | undefined, fallback: string): string => {
-  if (!mime) return fallback
-  const map: Record<string, string> = {
-    'image/jpeg': 'jpg',
-    'image/jpg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'image/gif': 'gif',
-    'audio/webm': 'webm',
-    'audio/mp4': 'm4a',
-    'audio/wav': 'wav',
-    'audio/mpeg': 'mp3',
-    // capacitor-voice-recorder(iOS/Android 네이티브 녹음)가 반환하는 포맷
-    'audio/aac': 'aac',
-  }
-  return map[mime] ?? fallback
-}
+const SIGNED_URL_CHUNK = 50
 
 export const uploadSnapMedia = async (
-  userId: string,
+  _userId: string,
   snapId: string,
   kind: 'image' | 'audio',
   file: File | Blob
 ): Promise<string> => {
-  const mime = (file as File).type || undefined
-  const ext = extensionFromMime(mime, kind === 'image' ? 'jpg' : 'webm')
-  const path = `${userId}/${snapId}/${kind}.${ext}`
-
-  const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
-    upsert: true,
-    contentType: mime,
+  // 업로드 URL 요청과 PUT에 같은 값을 써야 한다(서명에 포함되어 있어 다르면 S3가 거절한다).
+  const contentType = file.type || (kind === 'image' ? 'image/jpeg' : 'audio/webm')
+  const { url, path } = await getApi().request<{ url: string; path: string }>('POST', '/v1/media/upload-url', {
+    body: { snapId, kind, contentType, size: file.size },
   })
 
-  if (error) {
-    throw new Error(`Storage upload failed (${kind}): ${error.message}`)
-  }
-
+  // Content-Length는 브라우저가 붙인다.
+  const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': contentType }, body: file })
+  if (!res.ok) throw new Error('파일 업로드에 실패했습니다.')
   return path
 }
 
-export const deleteSnapMediaFiles = async (paths: (string | null | undefined)[]): Promise<void> => {
-  const validPaths = paths.filter((p): p is string => !!p)
-  if (validPaths.length === 0) return
-  const { error } = await supabase.storage.from(BUCKET).remove(validPaths)
-  if (error) {
-    // 파일 정리 실패는 앱 동작을 막지 않는다 (레코드 삭제가 더 중요함)
-    console.error('Storage cleanup failed:', error.message)
+// 여러 경로의 서명 URL을 50개씩 묶어 받는다. 한 묶음이 실패하면 그 묶음의 URL만 빠진다.
+export const getSignedUrlMap = async (
+  paths: (string | null | undefined)[]
+): Promise<Record<string, string>> => {
+  const unique = Array.from(new Set(paths.filter((p): p is string => !!p)))
+  const out: Record<string, string> = {}
+  for (let i = 0; i < unique.length; i += SIGNED_URL_CHUNK) {
+    const chunk = unique.slice(i, i + SIGNED_URL_CHUNK)
+    try {
+      const res = await getApi().request<{ urls: Record<string, string> }>('POST', '/v1/media/signed-urls', {
+        body: { paths: chunk },
+      })
+      Object.assign(out, res.urls)
+    } catch (error) {
+      console.error('Failed to create signed URLs:', error)
+    }
   }
+  return out
 }
 
 export const getSignedUrl = async (
   path: string | null | undefined,
-  expiresInSeconds: number = DEFAULT_SIGNED_URL_TTL_SECONDS
+  // 서버가 만료 시간(1시간)을 정한다. 기존 시그니처 유지를 위해 남긴 인자.
+  _expiresInSeconds?: number
 ): Promise<string | undefined> => {
   if (!path) return undefined
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, expiresInSeconds)
-  if (error || !data) {
-    console.error('Failed to create signed URL:', error?.message)
-    return undefined
-  }
-  return data.signedUrl
+  const map = await getSignedUrlMap([path])
+  return map[path]
 }
 
 export const getSignedUrls = async (
   paths: { imagePath?: string | null; audioPath?: string | null }
 ): Promise<{ imageUrl?: string; audioUrl?: string }> => {
-  const [imageUrl, audioUrl] = await Promise.all([
-    getSignedUrl(paths.imagePath),
-    getSignedUrl(paths.audioPath),
-  ])
-  return { imageUrl, audioUrl }
+  const map = await getSignedUrlMap([paths.imagePath, paths.audioPath])
+  return {
+    imageUrl: paths.imagePath ? map[paths.imagePath] : undefined,
+    audioUrl: paths.audioPath ? map[paths.audioPath] : undefined,
+  }
 }

@@ -39,7 +39,7 @@ const OVERSEAS = {
 // 활동 기록 보관기간 — 실제 자동 삭제 배치가 적용된 기간과 일치해야 한다.
 const ACTIVITY_LOG_RETENTION = '1년'
 
-// 휴지통(소프트 삭제) 보관기간 — lib/supabase-service.ts의 TRASH_RETENTION_DAYS와 동일해야 한다.
+// 휴지통(소프트 삭제) 보관기간 — lib/data-service.ts의 TRASH_RETENTION_DAYS와 동일해야 한다.
 const TRASH_RETENTION = '14일'
 
 export const metadata: Metadata = {

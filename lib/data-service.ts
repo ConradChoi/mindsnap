@@ -1,22 +1,21 @@
-// Firebase(lib/firebase-service.ts)를 대체하는 Supabase 데이터 서비스 레이어.
+// 새 API(/v1/*)를 호출하는 데이터 서비스 레이어.
 // 화면 코드의 변경을 최소화하기 위해 기존 함수 이름/시그니처를 최대한 유지한다.
 //
 // 실시간 구독(subscribeToSnaps 등)은 이식하지 않는다: 기존 코드에서도 어디서도 호출되지
 // 않는 죽은 코드였고(1인 사용자 앱 특성상 필요성도 낮음), 오히려 반복적인 날짜 변환 버그의
 // 진원지였다. 화면은 일반 조회(fetch)로 데이터를 가져온다.
 
-import { supabase } from './supabase'
-import { getSignedUrls, uploadSnapMedia } from './storage'
+import { getApi } from './api/instance'
+import { ApiError } from './api/errors'
+import { getSignedUrlMap, getSignedUrls, uploadSnapMedia } from './storage'
 import {
   mapMoodRecordRow,
   mapPersonalityTestResultRow,
-  mapProfileRow,
   mapRememberTodayRow,
   mapSentimentAnalysisRow,
   mapSnapRow,
   MoodRecordRow,
   PersonalityTestResultRow,
-  ProfileRow,
   RememberTodayRow,
   SentimentAnalysisRow,
   SnapRow,
@@ -31,58 +30,33 @@ import {
   SentimentAnalysis,
   Snap,
   TrashItem,
-  User,
 } from './types'
 import { ACTIVITY_ACTIONS, ACTIVITY_CATEGORIES, logUserActivity } from './analytics'
 
-const TRASH_RETENTION_DAYS = 14
+const api = () => getApi()
+
+// API는 DB 모양(snake_case) 행을 그대로 돌려주고, 변환은 mappers가 한다.
+// userId 인자는 화면 호환을 위해 남기지만 서버로 보내지 않는다(서버가 토큰으로 판단한다).
+const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404
+
+// 목록의 모든 사진·음성 경로를 모아 한 번에(50개씩) 서명 URL을 받아 붙인다.
+const mapSnapRows = async (rows: SnapRow[]): Promise<Snap[]> => {
+  const urls = await getSignedUrlMap(rows.flatMap((r) => [r.image_path, r.audio_path]))
+  return rows.map((row) =>
+    mapSnapRow(row, {
+      imageUrl: row.image_path ? urls[row.image_path] : undefined,
+      audioUrl: row.audio_path ? urls[row.audio_path] : undefined,
+    })
+  )
+}
 
 // =========================================================
 // Profile (User) services
 // =========================================================
 
-// 회원가입 시 profiles row는 DB 트리거(on_auth_user_created)가 자동 생성한다.
-// 이 함수는 트리거가 아직 반영되지 않은 경합 상황을 대비한 안전장치(upsert)로만 남겨둔다.
-export const createUser = async (userData: { email: string; name?: string }) => {
-  const { data: authData } = await supabase.auth.getUser()
-  const uid = authData.user?.id
-  if (!uid) throw new Error('createUser: no authenticated user')
-
-  await supabase.from('profiles').upsert({ id: uid }, { onConflict: 'id' })
-
-  return getUser(uid)
-}
-
-export const getUser = async (userId: string): Promise<User | null> => {
-  const { data: profileRow, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle<ProfileRow>()
-
-  if (error || !profileRow) return null
-
-  const { data: authData } = await supabase.auth.getUser()
-  const email = authData.user?.id === userId ? authData.user.email ?? null : null
-
-  return mapProfileRow(profileRow, email)
-}
-
-export const updateUser = async (userId: string, userData: { name?: string }) => {
-  await supabase
-    .from('profiles')
-    .update({ display_name: userData.name })
-    .eq('id', userId)
-}
-
-export const updateUserNickname = async (userId: string, nickname: string) => {
+export const updateUserNickname = async (_userId: string, nickname: string) => {
   try {
-    const { error } = await supabase
-      .from('profiles')
-      .update({ display_name: nickname, last_nickname_change: new Date().toISOString() })
-      .eq('id', userId)
-
-    if (error) throw error
+    await api().request('PATCH', '/v1/profile', { body: { displayName: nickname } })
     return { success: true, error: null }
   } catch (error: any) {
     console.error('Error updating user nickname:', error)
@@ -90,15 +64,9 @@ export const updateUserNickname = async (userId: string, nickname: string) => {
   }
 }
 
-export const canChangeNickname = async (userId: string) => {
+export const canChangeNickname = async (_userId: string) => {
   try {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('last_nickname_change')
-      .eq('id', userId)
-      .maybeSingle<{ last_nickname_change: string | null }>()
-
-    if (error) throw error
+    const data = await api().request<{ last_nickname_change: string | null }>('GET', '/v1/profile')
 
     if (!data?.last_nickname_change) {
       return { canChange: true, lastChangeDate: null, daysRemaining: 0, error: null }
@@ -142,22 +110,17 @@ export const createSnap = async (snapData: CreateSnapInput): Promise<Snap> => {
     snapData.audioFile ? uploadSnapMedia(snapData.userId, id, 'audio', snapData.audioFile) : Promise.resolve(undefined),
   ])
 
-  const { data, error } = await supabase
-    .from('snaps')
-    .insert({
+  const data = await api().request<SnapRow>('POST', '/v1/snaps', {
+    body: {
       id,
-      user_id: snapData.userId,
       title: snapData.title,
       note: snapData.note ?? null,
-      image_path: imagePath ?? null,
-      audio_path: audioPath ?? null,
       tags: snapData.tags ?? [],
       captured_at: (snapData.capturedAt ?? new Date()).toISOString(),
-    })
-    .select()
-    .single<SnapRow>()
-
-  if (error) throw error
+      image_path: imagePath ?? null,
+      audio_path: audioPath ?? null,
+    },
+  })
 
   await logUserActivity(snapData.userId, ACTIVITY_ACTIONS.CREATE_SNAP, ACTIVITY_CATEGORIES.CAPTURE, {
     snapId: data.id,
@@ -172,25 +135,10 @@ export const createSnap = async (snapData: CreateSnapInput): Promise<Snap> => {
   return mapSnapRow(data, urls)
 }
 
-export const getSnaps = async (userId: string, limitCount = 30): Promise<Snap[]> => {
+export const getSnaps = async (_userId: string, limitCount = 30): Promise<Snap[]> => {
   try {
-    const { data, error } = await supabase
-      .from('snaps')
-      .select('*')
-      .eq('user_id', userId)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false })
-      .limit(limitCount)
-      .returns<SnapRow[]>()
-
-    if (error) throw error
-
-    return await Promise.all(
-      (data ?? []).map(async (row) => {
-        const urls = await getSignedUrls({ imagePath: row.image_path, audioPath: row.audio_path })
-        return mapSnapRow(row, urls)
-      })
-    )
+    const rows = await api().request<SnapRow[]>('GET', '/v1/snaps', { query: { limit: limitCount } })
+    return await mapSnapRows(rows)
   } catch (error) {
     console.error('Error fetching snaps:', error)
     return []
@@ -198,43 +146,46 @@ export const getSnaps = async (userId: string, limitCount = 30): Promise<Snap[]>
 }
 
 export const getSnap = async (snapId: string): Promise<Snap | null> => {
-  const { data, error } = await supabase.from('snaps').select('*').eq('id', snapId).maybeSingle<SnapRow>()
-  if (error || !data) return null
-  const urls = await getSignedUrls({ imagePath: data.image_path, audioPath: data.audio_path })
-  return mapSnapRow(data, urls)
+  try {
+    const row = await api().request<SnapRow>('GET', `/v1/snaps/${encodeURIComponent(snapId)}`)
+    const urls = await getSignedUrls({ imagePath: row.image_path, audioPath: row.audio_path })
+    return mapSnapRow(row, urls)
+  } catch (error) {
+    if (!isNotFound(error)) console.error('Error fetching snap:', error)
+    return null
+  }
 }
 
 export const getMoodRecord = async (recordId: string): Promise<MoodRecord | null> => {
-  const { data, error } = await supabase.from('mood_records').select('*').eq('id', recordId).maybeSingle<MoodRecordRow>()
-  if (error || !data) return null
-  return mapMoodRecordRow(data)
+  try {
+    const row = await api().request<MoodRecordRow>('GET', `/v1/mood-records/${encodeURIComponent(recordId)}`)
+    return mapMoodRecordRow(row)
+  } catch (error) {
+    if (!isNotFound(error)) console.error('Error fetching mood record:', error)
+    return null
+  }
 }
 
 export const updateSnap = async (snapId: string, snapData: Partial<Pick<Snap, 'title' | 'note' | 'tags'>>) => {
-  const { error } = await supabase
-    .from('snaps')
-    .update({
+  await api().request('PATCH', `/v1/snaps/${encodeURIComponent(snapId)}`, {
+    body: {
       ...(snapData.title !== undefined ? { title: snapData.title } : {}),
       ...(snapData.note !== undefined ? { note: snapData.note } : {}),
       ...(snapData.tags !== undefined ? { tags: snapData.tags } : {}),
-    })
-    .eq('id', snapId)
-
-  if (error) throw error
+    },
+  })
 }
 
 // 소프트 삭제 (T5: 휴지통). 원본 레코드는 유지하고 deleted_at만 채운다.
 export const deleteSnap = async (snapId: string, userId?: string) => {
-  const { error } = await supabase.from('snaps').update({ deleted_at: new Date().toISOString() }).eq('id', snapId)
-  if (error) throw error
+  await api().request('DELETE', `/v1/snaps/${encodeURIComponent(snapId)}`)
   if (userId) {
     await logUserActivity(userId, ACTIVITY_ACTIONS.DELETE_SNAP, ACTIVITY_CATEGORIES.JOURNAL, { snapId })
   }
 }
 
 export const restoreSnap = async (snapId: string, userId?: string) => {
-  const { error } = await supabase.from('snaps').update({ deleted_at: null }).eq('id', snapId)
-  if (error) throw error
+  await api().request('POST', `/v1/snaps/${encodeURIComponent(snapId)}/restore`)
   if (userId) {
     await logUserActivity(userId, ACTIVITY_ACTIONS.RESTORE_ITEM, ACTIVITY_CATEGORIES.JOURNAL, {
       itemType: 'snap',
@@ -255,18 +206,9 @@ interface CreateMoodRecordInput {
 }
 
 export const createMoodRecord = async (moodData: CreateMoodRecordInput): Promise<MoodRecord> => {
-  const { data, error } = await supabase
-    .from('mood_records')
-    .insert({
-      user_id: moodData.userId,
-      mood_level: moodData.mood,
-      note: moodData.note ?? null,
-      activities: moodData.activities ?? [],
-    })
-    .select()
-    .single<MoodRecordRow>()
-
-  if (error) throw error
+  const data = await api().request<MoodRecordRow>('POST', '/v1/mood-records', {
+    body: { mood_level: moodData.mood, note: moodData.note ?? null, activities: moodData.activities ?? [] },
+  })
 
   await logUserActivity(moodData.userId, ACTIVITY_ACTIONS.CREATE_MOOD, ACTIVITY_CATEGORIES.JOURNAL, {
     moodRecordId: data.id,
@@ -277,19 +219,10 @@ export const createMoodRecord = async (moodData: CreateMoodRecordInput): Promise
   return mapMoodRecordRow(data)
 }
 
-export const getMoodRecords = async (userId: string, limitCount = 30): Promise<MoodRecord[]> => {
+export const getMoodRecords = async (_userId: string, limitCount = 30): Promise<MoodRecord[]> => {
   try {
-    const { data, error } = await supabase
-      .from('mood_records')
-      .select('*')
-      .eq('user_id', userId)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false })
-      .limit(limitCount)
-      .returns<MoodRecordRow[]>()
-
-    if (error) throw error
-    return (data ?? []).map(mapMoodRecordRow)
+    const rows = await api().request<MoodRecordRow[]>('GET', '/v1/mood-records', { query: { limit: limitCount } })
+    return rows.map(mapMoodRecordRow)
   } catch (error) {
     console.error('Error fetching mood records:', error)
     return []
@@ -297,19 +230,14 @@ export const getMoodRecords = async (userId: string, limitCount = 30): Promise<M
 }
 
 export const deleteMoodRecord = async (moodRecordId: string, userId?: string) => {
-  const { error } = await supabase
-    .from('mood_records')
-    .update({ deleted_at: new Date().toISOString() })
-    .eq('id', moodRecordId)
-  if (error) throw error
+  await api().request('DELETE', `/v1/mood-records/${encodeURIComponent(moodRecordId)}`)
   if (userId) {
     await logUserActivity(userId, ACTIVITY_ACTIONS.DELETE_MOOD, ACTIVITY_CATEGORIES.JOURNAL, { moodRecordId })
   }
 }
 
 export const restoreMoodRecord = async (moodRecordId: string, userId?: string) => {
-  const { error } = await supabase.from('mood_records').update({ deleted_at: null }).eq('id', moodRecordId)
-  if (error) throw error
+  await api().request('POST', `/v1/mood-records/${encodeURIComponent(moodRecordId)}/restore`)
   if (userId) {
     await logUserActivity(userId, ACTIVITY_ACTIONS.RESTORE_ITEM, ACTIVITY_CATEGORIES.JOURNAL, {
       itemType: 'mood',
@@ -336,10 +264,8 @@ interface CreateRememberTodayInput {
 }
 
 export const createRememberToday = async (rememberData: CreateRememberTodayInput): Promise<RememberToday> => {
-  const { data, error } = await supabase
-    .from('remember_today')
-    .insert({
-      user_id: rememberData.userId,
+  const data = await api().request<RememberTodayRow>('POST', '/v1/remember-today', {
+    body: {
       mood_level: rememberData.mood,
       memorable_event: rememberData.memorableEvent,
       reason: rememberData.reason,
@@ -349,11 +275,8 @@ export const createRememberToday = async (rememberData: CreateRememberTodayInput
       summary: rememberData.summary,
       selected_date: rememberData.selectedDate ? new Date(rememberData.selectedDate).toISOString() : null,
       with_notification: rememberData.withNotification,
-    })
-    .select()
-    .single<RememberTodayRow>()
-
-  if (error) throw error
+    },
+  })
 
   await logUserActivity(rememberData.userId, ACTIVITY_ACTIONS.CREATE_REMEMBER, ACTIVITY_CATEGORIES.JOURNAL, {
     rememberId: data.id,
@@ -366,19 +289,10 @@ export const createRememberToday = async (rememberData: CreateRememberTodayInput
   return mapRememberTodayRow(data)
 }
 
-export const getRememberToday = async (userId: string, limitCount = 30): Promise<RememberToday[]> => {
+export const getRememberToday = async (_userId: string, limitCount = 30): Promise<RememberToday[]> => {
   try {
-    const { data, error } = await supabase
-      .from('remember_today')
-      .select('*')
-      .eq('user_id', userId)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false })
-      .limit(limitCount)
-      .returns<RememberTodayRow[]>()
-
-    if (error) throw error
-    return (data ?? []).map(mapRememberTodayRow)
+    const rows = await api().request<RememberTodayRow[]>('GET', '/v1/remember-today', { query: { limit: limitCount } })
+    return rows.map(mapRememberTodayRow)
   } catch (error) {
     console.error('Error fetching remember today records:', error)
     return []
@@ -386,28 +300,26 @@ export const getRememberToday = async (userId: string, limitCount = 30): Promise
 }
 
 export const getRememberTodayItem = async (id: string): Promise<RememberToday | null> => {
-  const { data, error } = await supabase.from('remember_today').select('*').eq('id', id).maybeSingle<RememberTodayRow>()
-  if (error || !data) return null
-  return mapRememberTodayRow(data)
+  try {
+    const row = await api().request<RememberTodayRow>('GET', `/v1/remember-today/${encodeURIComponent(id)}`)
+    return mapRememberTodayRow(row)
+  } catch (error) {
+    if (!isNotFound(error)) console.error('Error fetching remember today item:', error)
+    return null
+  }
 }
 
 export const updateRememberToday = async (rememberTodayId: string, rememberData: Partial<RememberToday>) => {
-  const { error } = await supabase
-    .from('remember_today')
-    .update({
+  await api().request('PATCH', `/v1/remember-today/${encodeURIComponent(rememberTodayId)}`, {
+    body: {
       ...(rememberData.summary !== undefined ? { summary: rememberData.summary } : {}),
       ...(rememberData.withNotification !== undefined ? { with_notification: rememberData.withNotification } : {}),
-    })
-    .eq('id', rememberTodayId)
-  if (error) throw error
+    },
+  })
 }
 
 export const deleteRememberToday = async (rememberTodayId: string, userId?: string) => {
-  const { error } = await supabase
-    .from('remember_today')
-    .update({ deleted_at: new Date().toISOString() })
-    .eq('id', rememberTodayId)
-  if (error) throw error
+  await api().request('DELETE', `/v1/remember-today/${encodeURIComponent(rememberTodayId)}`)
   if (userId) {
     await logUserActivity(userId, ACTIVITY_ACTIONS.DELETE_REMEMBER, ACTIVITY_CATEGORIES.JOURNAL, {
       rememberTodayId,
@@ -416,8 +328,7 @@ export const deleteRememberToday = async (rememberTodayId: string, userId?: stri
 }
 
 export const restoreRememberToday = async (rememberTodayId: string, userId?: string) => {
-  const { error } = await supabase.from('remember_today').update({ deleted_at: null }).eq('id', rememberTodayId)
-  if (error) throw error
+  await api().request('POST', `/v1/remember-today/${encodeURIComponent(rememberTodayId)}/restore`)
   if (userId) {
     await logUserActivity(userId, ACTIVITY_ACTIONS.RESTORE_ITEM, ACTIVITY_CATEGORIES.JOURNAL, {
       itemType: 'remember',
@@ -438,18 +349,7 @@ export const restoreRememberToday = async (rememberTodayId: string, userId?: str
 export const getPersonalityTestContent = async (
   testType: PersonalityTestType
 ): Promise<Record<string, any>> => {
-  const { data, error } = await supabase
-    .from('personality_test_content')
-    .select('content_key, content')
-    .eq('test_type', testType)
-
-  if (error) throw error
-
-  const result: Record<string, any> = {}
-  for (const row of data ?? []) {
-    result[row.content_key as string] = row.content
-  }
-  return result
+  return api().request<Record<string, any>>('GET', `/v1/personality-content/${encodeURIComponent(testType)}`)
 }
 
 interface CreatePersonalityTestResultInput {
@@ -462,18 +362,9 @@ interface CreatePersonalityTestResultInput {
 export const createPersonalityTestResult = async (
   data: CreatePersonalityTestResultInput
 ): Promise<PersonalityTestResult> => {
-  const { data: row, error } = await supabase
-    .from('personality_test_results')
-    .insert({
-      user_id: data.userId,
-      test_type: data.testType,
-      input: data.input,
-      result_key: data.resultKey,
-    })
-    .select()
-    .single<PersonalityTestResultRow>()
-
-  if (error) throw error
+  const row = await api().request<PersonalityTestResultRow>('POST', '/v1/personality-results', {
+    body: { test_type: data.testType, input: data.input, result_key: data.resultKey },
+  })
 
   await logUserActivity(data.userId, ACTIVITY_ACTIONS.CREATE_PERSONALITY_TEST, ACTIVITY_CATEGORIES.JOURNAL, {
     personalityTestResultId: row.id,
@@ -485,25 +376,14 @@ export const createPersonalityTestResult = async (
 }
 
 export const getPersonalityTestResults = async (
-  userId: string,
+  _userId: string,
   testType?: PersonalityTestType
 ): Promise<PersonalityTestResult[]> => {
   try {
-    let query = supabase
-      .from('personality_test_results')
-      .select('*')
-      .eq('user_id', userId)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false })
-
-    if (testType) {
-      query = query.eq('test_type', testType)
-    }
-
-    const { data, error } = await query.returns<PersonalityTestResultRow[]>()
-
-    if (error) throw error
-    return (data ?? []).map(mapPersonalityTestResultRow)
+    const rows = await api().request<PersonalityTestResultRow[]>('GET', '/v1/personality-results', {
+      query: { testType },
+    })
+    return rows.map(mapPersonalityTestResultRow)
   } catch (error) {
     console.error('Error fetching personality test results:', error)
     return []
@@ -511,54 +391,33 @@ export const getPersonalityTestResults = async (
 }
 
 export const getPersonalityTestResultById = async (id: string): Promise<PersonalityTestResult | null> => {
-  const { data, error } = await supabase.from('personality_test_results').select('*').eq('id', id).maybeSingle<PersonalityTestResultRow>()
-  if (error || !data) return null
-  return mapPersonalityTestResultRow(data)
+  try {
+    const row = await api().request<PersonalityTestResultRow>('GET', `/v1/personality-results/${encodeURIComponent(id)}`)
+    return mapPersonalityTestResultRow(row)
+  } catch (error) {
+    if (!isNotFound(error)) console.error('Error fetching personality test result:', error)
+    return null
+  }
 }
 
 // =========================================================
 // 휴지통 (T5): deleted_at 기반 소프트 삭제 조회/복원 - 별도 테이블 없음
 // =========================================================
 
-const trashCutoffIso = () => new Date(Date.now() - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString()
-
-export const getTrashItems = async (userId: string): Promise<TrashItem[]> => {
-  const cutoff = trashCutoffIso()
-
-  const [snapsRes, moodRes, rememberRes] = await Promise.all([
-    supabase
-      .from('snaps')
-      .select('*')
-      .eq('user_id', userId)
-      .not('deleted_at', 'is', null)
-      .gte('deleted_at', cutoff)
-      .order('deleted_at', { ascending: false })
-      .returns<SnapRow[]>(),
-    supabase
-      .from('mood_records')
-      .select('*')
-      .eq('user_id', userId)
-      .not('deleted_at', 'is', null)
-      .gte('deleted_at', cutoff)
-      .order('deleted_at', { ascending: false })
-      .returns<MoodRecordRow[]>(),
-    supabase
-      .from('remember_today')
-      .select('*')
-      .eq('user_id', userId)
-      .not('deleted_at', 'is', null)
-      .gte('deleted_at', cutoff)
-      .order('deleted_at', { ascending: false })
-      .returns<RememberTodayRow[]>(),
-  ])
+export const getTrashItems = async (_userId: string): Promise<TrashItem[]> => {
+  // 14일 보관 기준은 서버가 적용한다.
+  const res = await api().request<{ snaps: SnapRow[]; moodRecords: MoodRecordRow[]; rememberToday: RememberTodayRow[] }>(
+    'GET',
+    '/v1/trash'
+  )
 
   const items: TrashItem[] = []
 
-  for (const row of snapsRes.data ?? []) {
+  for (const row of res.snaps ?? []) {
     const snap = mapSnapRow(row)
     items.push({ id: snap.id, type: 'snap', deletedAt: snap.deletedAt as Date, title: snap.title, data: snap })
   }
-  for (const row of moodRes.data ?? []) {
+  for (const row of res.moodRecords ?? []) {
     const record = mapMoodRecordRow(row)
     items.push({
       id: record.id,
@@ -568,7 +427,7 @@ export const getTrashItems = async (userId: string): Promise<TrashItem[]> => {
       data: record,
     })
   }
-  for (const row of rememberRes.data ?? []) {
+  for (const row of res.rememberToday ?? []) {
     const record = mapRememberTodayRow(row)
     items.push({
       id: record.id,
@@ -594,40 +453,22 @@ export const restoreTrashItem = async (type: TrashItem['type'], id: string, user
 // =========================================================
 
 export const getSentimentAnalysisForUser = async (
-  userId: string,
-  limitCount = 200
+  _userId: string,
+  _limitCount = 200
 ): Promise<SentimentAnalysis[]> => {
-  const { data, error } = await supabase
-    .from('sentiment_analysis')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(limitCount)
-    .returns<SentimentAnalysisRow[]>()
-
-  if (error) throw error
-  return (data ?? []).map(mapSentimentAnalysisRow)
+  // 서버가 최신 200건을 돌려준다.
+  const rows = await api().request<SentimentAnalysisRow[]>('GET', '/v1/sentiment')
+  return rows.map(mapSentimentAnalysisRow)
 }
 
-export const getSentimentAnalysisPreference = async (userId: string): Promise<boolean> => {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('sentiment_analysis_enabled')
-    .eq('id', userId)
-    .maybeSingle()
-
-  if (error) throw error
-  return data?.sentiment_analysis_enabled ?? true
+export const getSentimentAnalysisPreference = async (_userId: string): Promise<boolean> => {
+  const res = await api().request<{ enabled: boolean }>('GET', '/v1/profile/sentiment-preference')
+  return res.enabled ?? true
 }
 
 export const updateSentimentAnalysisPreference = async (
-  userId: string,
+  _userId: string,
   enabled: boolean
 ): Promise<void> => {
-  const { error } = await supabase
-    .from('profiles')
-    .update({ sentiment_analysis_enabled: enabled })
-    .eq('id', userId)
-
-  if (error) throw error
+  await api().request('PUT', '/v1/profile/sentiment-preference', { body: { enabled } })
 }

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { getSentimentAnalysisForUser } from '@/lib/supabase-service'
+import { getSentimentAnalysisForUser } from '@/lib/data-service'
 import { SentimentAnalysis } from '@/lib/types'
 
 export const sentimentKey = (table: string, id: string) => `${table}:${id}`
@@ -10,7 +10,7 @@ export const sentimentKey = (table: string, id: string) => `${table}:${id}`
 // pending 행이 하나라도 있는 동안만 3초 간격으로 다시 조회해서, 분석이 끝나면
 // 화면이 자동으로 갱신되게 한다. 최대 20회(약 1분) 시도 후엔 조용히 멈춘다 —
 // 이 프로젝트는 과거 Supabase Realtime 구독을 버그 진원지로 지목하고 제거한
-// 이력이 있어(lib/supabase-service.ts 상단 주석 참고) 같은 효과를 폴링으로 낸다.
+// 이력이 있어(lib/data-service.ts 상단 주석 참고) 같은 효과를 폴링으로 낸다.
 export const useSentimentMap = (userId: string | undefined) => {
   const [map, setMap] = useState<Record<string, SentimentAnalysis>>({})
   const attemptsRef = useRef(0)

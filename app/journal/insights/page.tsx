@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
-import { getMoodRecords, getRememberToday, getSentimentAnalysisForUser, getSnaps } from '@/lib/supabase-service'
+import { getMoodRecords, getRememberToday, getSentimentAnalysisForUser, getSnaps } from '@/lib/data-service'
 import { SentimentAnalysis } from '@/lib/types'
 import SentimentTrendChart from '@/components/SentimentTrendChart'
 

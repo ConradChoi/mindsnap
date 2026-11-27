@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ArrowLeft, Bell, Calendar, Sparkles } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
-import { getSentimentAnalysisPreference, updateSentimentAnalysisPreference } from '@/lib/supabase-service'
+import { getSentimentAnalysisPreference, updateSentimentAnalysisPreference } from '@/lib/data-service'
 
 export default function AppSettingsPage() {
   const router = useRouter()

@@ -5,7 +5,7 @@ import { ArrowLeft, Sparkles, Star, ThumbsDown, ThumbsUp, TrendingUp } from 'luc
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { getPersonalityTestContent, getPersonalityTestResultById } from '@/lib/supabase-service'
+import { getPersonalityTestContent, getPersonalityTestResultById } from '@/lib/data-service'
 import { PersonalityTestResult, TEST_TYPE_LABELS } from '@/lib/types'
 
 interface ShapeContent {
