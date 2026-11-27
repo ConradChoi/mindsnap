@@ -1,0 +1,229 @@
+# mindsnap 3차: 서버 설치·리허설·전환 계획 (초안, 대표 검토 전)
+
+- 설계(정본): `docs/superpowers/specs/2026-11-26-mindsnap-migration-design.md` (§9 앱 심사·옛 앱, §10 이관, §12 인프라, §13 되돌리기, §17 3차 항목)
+- 참고: bara-edu 3차 런북(`bara_edu` 저장소 `docs/superpowers/plans/2026-11-20-bara-edu-app-cutover.md` "3차 런북"), 운영자 접근 기록(`2026-11-24-cutover-operator-access-log.md`)
+- 원칙
+  - **공용 인프라 작업은 항목마다 대표 확인 후 실행**한다. 명령·영향·되돌리기를 먼저 보여 드린다.
+  - 비밀값(구글·애플 비밀, DB 비밀번호)은 화면·대화·저장소에 남기지 않는다. 대표가 직접 넣거나, Claude가 서버에서 무작위로 만들어 값 출력 없이 SSM에 넣는다.
+  - 전환일 전에는 `feat/app-cutover`를 main에 병합하지 않는다(main push = Amplify 배포).
+  - 작업마다 운영자 접근 기록(이 문서 끝 표)에 누가·언제·무엇을 남긴다.
+  - 로컬 docker 쓰지 않는다.
+
+---
+
+## 0. 먼저 고칠 것 — 설치 구조와 API 설정이 맞지 않음 (코드 작업, 대표 확인 필요)
+
+**사실(확인함)**
+- 실제 구조: 인터넷 → `YLIA_WEB_SVR_01`(nginx, DMZ) → `YLIA_WAS_01`(API). DB(ylia-pg-01)는 WAS에서만 열린다(WEB에서 5432 차단 확인, ylia-ops `2026-11-ylia-pg-01.md`).
+- bara-edu API는 WAS **사설 IP:3200**에서 **TLS**로 듣고, WEB nginx가 `proxy_ssl_verify on`으로 붙는다(대표 결정 11/23).
+- 지금 mindsnap API는
+  1. `127.0.0.1`에서만 듣고 TLS가 없다(README가 "nginx가 같은 서버"라고 가정).
+  2. `X-Forwarded-For`를 **loopback에서 온 요청만** 믿는다(`api/src/app.ts:38`, `trustProxy: 'loopback'`).
+  3. 기본 포트 **3200 = bara-edu와 같음**.
+
+**이대로 설치하면 생기는 일**
+- WEB nginx가 WAS의 `127.0.0.1`에 닿을 수 없어 API가 안 열린다.
+- 억지로 사설 IP로 열어도, 모든 요청이 WEB 서버 IP 하나로 보여 **로그인·비밀번호 찾기 속도 제한이 회원 전체에 한 통으로 걸린다**(한 사람이 틀리면 모두 막힘).
+
+**고치는 방법(추천 A)**: bara-edu와 같은 방식.
+- 새 환경변수
+  - `MINDSNAP_TLS_CERT_FILE` / `MINDSNAP_TLS_KEY_FILE`: 둘 다 있거나 둘 다 없어야 한다.
+  - `MINDSNAP_TRUSTED_PROXY`: 믿을 프록시 주소. 기본값은 `loopback`이고, 운영에서는 WEB 사설 IP 하나를 넣는다.
+- `NODE_ENV=production`에서 듣는 주소가 loopback이 아닌데 TLS가 없으면 시작을 거절한다.
+  - 인증서·키 파일을 못 읽으면 변수 이름만 오류로 낸다. 파일 내용은 출력하지 않는다.
+  - bara-edu `api/src/tls.ts`를 그대로 옮긴다.
+- 포트는 운영에서 **3300**으로 둔다(환경변수, 코드 기본값은 그대로). 설치 전에 WAS에서 `ss -tlnp`로 3300이 비었는지 본다.
+- README의 "nginx 같은 서버" 설명과 systemd 예시를 실제 구조로 고친다.
+- 시험(먼저 실패하는 시험부터 작성)
+  - production + 사설 IP + TLS 없음 → 시작 거절.
+  - TLS 파일 하나만 있음 → 거절.
+  - 믿는 프록시에서 온 `X-Forwarded-For`는 `req.ip`로 쓴다.
+  - 다른 주소에서 온 `X-Forwarded-For`는 무시한다.
+  - 기존 302개 시험은 그대로 통과해야 한다.
+- 작업 위치: `feat/app-cutover` 브랜치(로컬, push 안 함). 규모는 파일 3~4개, 반나절 이하(추정).
+
+| 안 | 내용 | 비용 | 위험 |
+|---|---|---|---|
+| **A(추천)** | 위 코드 수정. bara-edu와 같은 구조 | $0 | 작은 코드 변경(시험으로 확인) |
+| B | WAS에도 nginx를 하나 더 둬서 TLS를 끝내고 127.0.0.1로 넘김 | $0, WAS 메모리 약 10MB | 관리할 nginx가 두 개, bara-edu와 구조가 달라짐 |
+| C | WEB→WAS 구간을 TLS 없이 평문으로 | $0 | 대표의 bara-edu 결정(구간 암호화)과 어긋남. 회원 토큰이 VPC 안에서 평문으로 다님 |
+
+**같이 넣을 작은 도구: 심사용 이메일 계정 만들기(추천)**
+- API에는 가입 기능이 없다(대표 결정: 이메일 가입 받지 않음). 그런데 Google Play 심사 "앱 접근 권한"에는 로그인 정보가 필요하다.
+- 그래서 `npm run account:create-email -- --email <주소>` 명령을 만든다.
+  - 비밀번호는 화면에 보이지 않게 입력받고(`read -s`와 같은 방식), bcrypt로 저장한다.
+  - WAS에서만 실행한다. 실행할 때 접속 주소는 SSM에서 읽는다.
+- 대체안: psql로 직접 넣기. 이 방법은 해시를 따로 만들어야 하고, DB에 pgcrypto 확장을 추가해야 해서 비추천이다.
+
+---
+
+## 1. 서버 설치 (항목마다 대표 확인)
+
+순서는 의존 관계대로다. 각 줄 끝의 [대표]는 대표가 직접 하거나 화면을 함께 보는 일이다.
+
+| # | 대상 | 할 일 | 확인 | 되돌리기 |
+|---|---|---|---|---|
+| 1-1 | WAS(읽기만) | `free -m`, `ss -tlnp`, Node 버전, 디스크 | 3300 비어 있음, available 메모리 기록 | — |
+| 1-2 | ylia-pg-01 | DB `mindsnap` 만들기 → `db:bootstrap`(역할 4개) → `db:migrate`. 앱 역할(`mindsnap_app`) 비밀번호는 WAS에서 무작위로 만들고 값은 출력하지 않음. 파라미터 변경·재부팅 없음 | 앱 역할로 로그인, 표 목록 | `drop database mindsnap`, 역할 삭제 |
+| 1-3 | SSM | SecureString 5개(아래 표). DB 주소는 Claude가 WAS에서 파일로 넣고 파일을 바로 지움. 끝 줄바꿈 없게 | 길이만 확인 | 파라미터 삭제 |
+| 1-4 | S3 | 비공개 버킷(예: `ylia-mindsnap-media`, 서울): 퍼블릭 차단 4개 on, SSE-S3, 버전 관리 off, CORS(PUT·GET, 헤더 `Content-Type`, 출처 `https://mindsnap.ylia.io`·`capacitor://localhost`·`https://localhost`) | 설정 조회 | 빈 버킷 삭제 |
+| 1-5 | IAM `ylia-was-role` | 인라인 정책 `mindsnap-api` 추가. 이 버킷만 Get/Put/DeleteObject + ListBucket, `ses:SendEmail`(발신 `ylia.io` 신원), `ssm:GetParameter`(`/mindsnap/api/*`) + `kms:Decrypt`(aws/ssm). bara-edu 정책은 건드리지 않음 | WAS에서 SDK로 읽기(길이만) | 정책 삭제 |
+| 1-6 | WAS | 내부 TLS 인증서. SAN은 WAS 사설 IP. bara-edu와 같은 방식(사설 CA 또는 고정). 개인키는 `mindsnap` 계정만 읽음 | `openssl x509 -noout -subject -ext subjectAltName` | 파일 삭제 |
+| 1-7 | WAS | 실행 계정 `mindsnap`, `/app/mindsnap/releases/<커밋>` + `current` 링크, `/app/mindsnap/shared/api.env`(root 0600, 비밀값 없음 — `*_PARAM` 이름, 버킷, 포트 3300, 사설 IP, 믿는 프록시 = WEB 사설 IP, TLS 경로, 스토어 URL 2개). systemd `mindsnap-api`: `MemoryMax=192M`, `Restart=always`, `--max-old-space-size=128` | `systemctl status`, 시작 로그에 평문 경고 없음, WAS에서 `curl --cacert … https://<사설IP>:3300/healthz` | `systemctl disable --now`, 폴더 삭제 |
+| 1-8 | WEB nginx | `api.mindsnap.ylia.io` 서버 블록. `proxy_pass https://<WAS 사설 IP>:3300`, `proxy_ssl_verify on`, `proxy_set_header X-Forwarded-For $remote_addr`(덮어쓰기), 요청 제한(로그인·비밀번호 찾기 경로), 업로드 크기는 서명 URL 방식이라 기본값으로 충분. 인증서는 bara-edu와 같은 방식(설치 전 확인). `nginx -t` 후 reload | WEB에서 `curl https://api.mindsnap.ylia.io/healthz` | 블록 파일 삭제 후 reload |
+| 1-9 | DNS(Route53 `ylia.io`) | `api.mindsnap.ylia.io` → WEB 고정 IP(A 레코드) | `dig` | 레코드 삭제 |
+| 1-10 | 구글 클라우드 콘솔 [대표] | 기존 OAuth 클라이언트에 리디렉트 `https://api.mindsnap.ylia.io/v1/auth/oauth/google/callback` 추가. 클라이언트 비밀은 대표가 SSM에 직접 입력 | 웹·앱에서 로그인 시험(2번) | 리디렉트 삭제 |
+| 1-11 | 애플 개발자 콘솔 [대표] | Services ID의 Return URL에 `…/oauth/apple/callback` 추가. Sign in with Apple 키(.p8) 새로 만들기 → 대표가 SSM에 직접 입력. 키 ID·팀 ID(`498UXB6927`)는 api.env | 로그인 시험 | Return URL 삭제, 키 폐기 |
+| 1-12 | 애플 개인 메일 릴레이 [대표] | `ylia.io`(또는 `no-reply@ylia.io`)를 발신 도메인으로 등록 — 가리기 메일 회원(애플 3명)에게 안내 메일이 가게 | 등록 상태 | 등록 삭제 |
+| 1-13 | Google NL [대표] | 새 API 키 발급(Natural Language API만 허용) → SSM 직접 입력. 옛 키는 전환 뒤 폐기(옛 Supabase가 전환일까지 쓰므로) | 감정 분석 1건 처리 | 키 삭제 |
+
+SSM 이름(설계 README 예시를 그대로 씀):
+
+| 이름 | 넣는 사람 |
+|---|---|
+| `/mindsnap/api/database-url` | Claude(WAS에서 생성, 출력 없음) |
+| `/mindsnap/api/google-client-secret` | 대표 |
+| `/mindsnap/api/apple-private-key` | 대표 |
+| `/mindsnap/api/google-nl-key` | 대표 |
+| (리허설 동안만) `/mindsnap/api/database-url`을 staging 주소로 바꿨다가 원래대로 | Claude |
+
+비용(추정): S3·SSM·SES·IAM·DNS 레코드 모두 월 $0~0.5. 새 서버·증설 없음.
+
+---
+
+## 2. 리허설 (하루, 같은 날 복사본 삭제)
+
+1. ylia-pg-01에 `mindsnap_staging`을 만들고 bootstrap·migrate한다. 앱 DB 주소 SSM 값을 staging으로 바꾸고 API를 재시작한다.
+2. **이관 리허설**: WAS의 별도 체크아웃(같은 커밋)에서 `migrate:supabase --media`를 실행한다. 원본은 읽기 전용 스냅숏이다.
+   - 접속 정보는 WAS `~/mindsnap-ops/*.env`(0600)에만 둔다. Supabase DB 주소와 서비스 키는 대표가 직접 넣는다.
+   - 확인할 것(§17)
+     - 건수·체크섬 일치
+     - 파일 5개의 개수·바이트 일치
+     - `image_path`·`audio_path`가 모두 `회원id/스냅id/(image|audio).확장자`인지
+     - Storage 목록 응답 모양, `.emptyFolderPlaceholder` 유무
+     - 원본 역할의 RLS 우회 권한
+     - 대상 관리자의 `session_replication_role` 권한
+     - 파일 없는 스냅 수
+3. **웹 확인(추천: 대표 Mac에서 로컬 실행)**
+   - `feat/app-cutover`를 로컬에서 `npm run build && npm start`(localhost:3000)로 띄운다.
+   - 리허설 동안만 API의 `MINDSNAP_WEB_ORIGIN`·`MINDSNAP_ALLOWED_ORIGINS`에 `http://localhost:3000`을 넣는다. 끝나면 되돌린다.
+   - push가 필요 없고 비용이 $0이다.
+   - 대체안: Amplify 미리보기 브랜치. 브랜치를 GitHub에 push해야 하고(대표 승인), Amplify 설정과 빌드를 그대로 시험할 수 있다. 빌드 비용은 몇 센트다.
+   - 확인 순서
+     1. 이관된 실제 계정으로 구글·애플 로그인
+     2. 로그인 취소
+     3. 이메일 로그인: 실제 이메일 회원 계정으로는 하지 않고, staging에 만든 시험 계정(0번 도구)으로 한다
+     4. 비밀번호 재설정 링크
+     5. 기록 작성(사진·음성)
+     6. 이관된 사진 표시
+     7. 감정 분석 1건
+     8. 로그아웃
+     9. 탈퇴(시험 계정)
+4. **실기기 확인(아이폰·안드로이드, 개발 빌드)**
+   - Xcode·Android Studio로 1.2를 기기에 설치한다. 앱은 운영 주소 `api.mindsnap.ylia.io`를 쓰고, 지금은 이 주소가 staging DB에 연결돼 있다.
+   - 확인 순서
+     1. 구글·애플 로그인(딥링크, 브라우저 닫힘)
+     2. 카메라·갤러리 사진(HEIC는 거절됨)
+     3. 음성 녹음
+     4. `MINDSNAP_MIN_VERSION_*`을 잠시 `9.9`로 올려 업데이트 화면과 스토어 링크를 보고 원래대로 돌린다
+5. 요청 IP 확인: 와이파이와 LTE에서 각각 요청해 API 로그의 IP가 서로 다르고 WEB IP가 아닌지 본다.
+6. 운영 메모리: 리허설 중 `systemctl status mindsnap-api`(메모리)와 `free -m`을 기록한다. 192M 안에 있어야 한다.
+7. **같은 날 정리**
+   - `mindsnap_staging`을 삭제한다(실제 회원 이메일 포함).
+   - S3 버킷을 비운다(리허설 복사본).
+   - SSM DB 주소를 운영 `mindsnap`으로 되돌린다.
+   - 임시 출처를 빼고 API를 재시작한다.
+   - WAS `~/mindsnap-ops/*.env`를 삭제한다.
+   - 운영자 접근 기록을 남긴다.
+
+---
+
+## 3. 새 앱(1.2) 심사 제출 — 수동 출시 대기
+
+- 운영 DB `mindsnap`은 아직 비어 있다. 여기에 **심사용 이메일 계정만** 만든다(0번 도구). 주소와 비밀번호는 대표가 정하고, 비밀번호는 대표가 직접 입력한다.
+- App Store·Google Play에 1.2(빌드 5 / versionCode 3)를 제출한다.
+  - "수동 출시"로 둔다.
+  - 심사 메모에 시험 계정을 적는다.
+  - 스토어 "새로운 기능"에 업데이트 안내 문구를 넣는다(아래 4번과 같은 날짜).
+- 앱 개인정보 설문: 수집 항목이 같아 바뀌지 않을 가능성이 크다(추정). 제출 화면에서 확인한다.
+- 심사 중 운영은 그대로 Supabase다. Supabase가 7일 미사용으로 멈추지 않는지 대표가 확인하고, 멈추면 재개한다(무료).
+- **주의**: 심사원이 구글·애플로 로그인하면 운영 DB에 계정이 생긴다. 이관 스크립트는 대상에 데이터가 있으면 시작하지 않으므로, 전환일에 DB를 다시 만든다(5번 ②).
+
+---
+
+## 4. 개인정보처리방침 7일 전 공지 (대표 결정 필요)
+
+- 사실: 새 방침(Supabase 삭제, 접속 기록 문장 추가)은 `feat/app-cutover` 코드에 들어 있다. 시행일은 아직 옛 날짜다.
+- 시행일과 최종 개정일은 **전환일**로 바꾼다. 방침 조항대로 시행 7일 전에 알린다.
+- 접속 기록 보관 기간(사실, bara-edu 점검 2026-11-27)
+  - WEB nginx 로그는 약 14일(logrotate 14개)이다.
+  - 서버 시스템 로그(journald)는 최대 3개월이다(11-27 적용).
+  - → 문구 안(추천): "접속 기록은 최대 3개월 보관 후 삭제합니다." 대표 확인이 필요하다.
+- 제6조 AWS 항목의 '이전 일시·방법'과 '보유기간' 문구도 함께 다시 본다(지금은 웹 호스팅 기준).
+
+| 안 | 공지 방법 | 비용 | 비고 |
+|---|---|---|---|
+| **A(추천)** | 심사 제출 날(=전환 D-7 이상) 회원 11명에게 SES로 1통: 방침 변경 요약 + "○월 ○일 업데이트 예정" 안내. 전환일에 2통째: "지금 업데이트하세요" | 거의 $0 | 메일 문안은 대표 승인 후 발송. 애플 가리기 메일은 1-12 등록 후 |
+| B | 웹 화면에 7일간 공지 띠 표시 | $0 | 옛 웹 코드(main)를 고쳐 배포해야 함. 앱 사용자(대부분)는 못 봄 |
+| C | A+B 둘 다 | $0 | 가장 확실, 작업 조금 더 |
+
+→ 그래서 **전환일 = 공지 메일 발송일 + 7일 이후, 그리고 심사 통과 뒤**로 잡는다.
+
+---
+
+## 5. 전환일 (낮 시간, ylia-pg-01 유지보수 금 02:03~02:33·백업 03:38~04:08 피함)
+
+| 순서 | 할 일 | 확인 |
+|---|---|---|
+| ① | 개인정보처리방침 시행일·개정일을 전환일로 바꾸는 커밋(`feat/app-cutover`) | 화면 문구 |
+| ② | 운영 `mindsnap` DB를 비우고 다시 만든다(drop → create → bootstrap → migrate). 심사 계정과 심사원 로그인 계정이 지워진다 | 표 0건 |
+| ③ | **Supabase 읽기 전용**: 옛 앱이 쓰지 못하게 한다(방법은 리허설 때 확정 — 예: `anon`·`authenticated` 역할의 쓰기 권한 회수, 되돌리기 SQL 함께 준비) | 옛 웹에서 쓰기 오류 |
+| ④ | 최종 이관 `migrate:supabase --media` | 건수·체크섬·파일 일치 |
+| ⑤ | 심사 계정 다시 만들기(같은 주소·비밀번호, 대표 입력) | 로그인 |
+| ⑥ | `feat/app-cutover`를 main에 병합하고 push(대표 승인). Amplify 환경변수에서 `NEXT_PUBLIC_SUPABASE_URL`·`NEXT_PUBLIC_SUPABASE_ANON_KEY` 삭제. `NEXT_PUBLIC_API_URL`은 코드 기본값이 운영 주소라 넣지 않아도 된다 | Amplify 빌드 성공, `/`·`/login`·`/privacy-policy` 200 |
+| ⑦ | 웹 확인: 소셜 로그인·취소·재설정 링크·로그아웃·기록 1건(대표 계정) | 체크 |
+| ⑧ | 스토어에서 1.2 **수동 출시** 누르기 [대표] | 스토어 버전 1.2 |
+| ⑨ | 회원 안내 메일 2통째(4번 A) — 문안 대표 승인 후 | SES 발송 수 |
+| ⑩ | 운영자 접근 기록·ylia-ops 변경 기록 | — |
+
+**되돌리기(설계 §13)**
+- 같은 날 확인이 실패하면
+  - Amplify를 병합 전 배포로 되돌린다(직전 job 재배포, 또는 병합 커밋 revert).
+  - Supabase 읽기 전용을 해제한다(③의 되돌리기 SQL).
+  - 1.2 출시를 보류한다.
+  - 전환 뒤 새 API에 쓰인 기록만 손으로 확인한다(회원 11명 규모).
+- 새 앱 출시 뒤에는 되돌리지 않고 새 환경에서 고친다.
+
+---
+
+## 6. 전환 뒤
+
+- 운영 메모리 2주 관측(설계 §8 A).
+  - 1분마다 `free` 기록하는 타이머($0) 또는 CloudWatch 에이전트(월 $1 미만) 중 고른다. **추천: 타이머**(bara-edu와 WAS를 같이 보면 됨).
+  - available이 300MB 아래로 자주 떨어지면 WAS 증설을 다시 묻는다.
+- 주인 없는 파일 정리의 안전 한도(100개 넘고 20% 넘으면 중단) — 로그에 `orphan sweep aborted`가 뜨면 버킷·DB 연결을 먼저 확인.
+- 옛 Google NL 키 폐기 [대표].
+- **출시 1주 뒤 Supabase 프로젝트 삭제** [대표], Amplify 빌드 캐시는 bara-edu처럼 두고 기록.
+- 남은 작은 정리(급하지 않음): 설계 §17 마지막 줄.
+
+---
+
+## 7. 대표가 정할 것
+
+| # | 질문 | 추천 |
+|---|---|---|
+| P1 | 0번: API를 WAS 사설 IP + TLS로 듣게 고치기(A) / WAS에 nginx 하나 더(B) / 평문(C) | A |
+| P2 | 0번: 심사용 이메일 계정 만드는 명령 추가 | 추가 |
+| P3 | 2번 웹 리허설: 로컬 실행 / Amplify 미리보기(브랜치 push 필요) | 로컬 실행 |
+| P4 | 4번 방침 공지: 메일 2통(A) / 웹 공지 띠(B) / 둘 다(C) | A |
+| P5 | 접속 기록 보관 문구 "최대 3개월" | 그대로 |
+| P6 | 6번 메모리 측정: 타이머 / CloudWatch 에이전트 | 타이머 |
+| P7 | S3 버킷 이름 `ylia-mindsnap-media`, API 포트 3300 | 그대로 |
+
+---
+
+## 운영자 접근 기록
+
+| 일시(KST) | 대상 | 작업 종류 | 조회·변경 범위 |
+|---|---|---|---|
+| | | | |
