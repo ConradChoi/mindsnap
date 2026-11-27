@@ -326,13 +326,17 @@ ShapeTest 화면 Amplify 이전은 이 일정과 겹치지 않게 그 다음에 
 - 설계와 달라진 점: 콜백 경로(5-2), 재사용된 로그인 코드는 400 `invalid_grant`, 사진 업로드는 지금 앱처럼 "업로드 → 기록 저장" 순서 허용(주인 없는 파일은 매일 03:25 정리), 휴지통 14일 지난 항목 영구 삭제(03:20, 파일 포함, 대표 보고 항목)(대표 결정 2026-11-27: 유지), 구글·애플이 인증 안 된 이메일을 주면 회원 이메일을 비워 둠.
 
 ### 2차(앱 교체) 때 챙길 것
-- 진행 상태: 구현 완료·검토 중, 브랜치 `feat/app-cutover`, 전환일 전에는 main에 병합하지 않음(push 즉시 Amplify 배포되어 웹이 멈춤).
+- 진행 상태(2026-11-27): 구현·단계별 검토·브랜치 전체 최종 검토 완료(시험 302개 통과, 웹·앱 빌드 통과), 브랜치 `feat/app-cutover`(로컬, push 안 함). 전환일 전에는 main에 병합하지 않음(push 즉시 Amplify 배포되어 웹이 멈춤).
 - 회원 탈퇴 응답이 204(옛 200 `{success:true}`).
 - 기록 생성 뒤 앱이 `POST /v1/activity-log`를 직접 호출(API가 대신 기록하지 않음).
 - 비밀번호 찾기 링크 `/login?reset=true&token=…` 처리, 토큰 갱신 실패 시 다시 로그인(재시도 안 함).
 - 사진 PUT 때 발급받은 Content-Type을 그대로 보내야 함.
 
 ### 3차(서버 설치·리허설·전환) 때 챙길 것
+- (2차에서 넘어옴) 개인정보처리방침: 시행일·최종 개정일을 전환일로 바꾸고, 방침 조항대로 **시행 7일 전 공지**. 새로 넣은 "접속 기록 … 보관 기간이 지나면 삭제" 문장의 실제 보관 기간(nginx·API 로그 설정)을 정해 문구에 넣을지 대표 확인. 제6조 AWS 항목의 '이전 일시·방법'·'보유기간' 문구(웹 호스팅 기준)도 함께 검토.
+- (2차에서 넘어옴) API 환경변수 `MINDSNAP_STORE_URL_IOS`·`MINDSNAP_STORE_URL_ANDROID` 설정(비어 있으면 업데이트 화면이 뜨지 않음), S3 버킷 CORS에 PUT·Content-Type 허용(`https://mindsnap.ylia.io`, `capacitor://localhost`, `https://localhost`).
+- (2차에서 넘어옴) 실기기 확인(아이폰·안드로이드): 구글·애플 로그인(딥링크·브라우저 닫힘), 카메라·갤러리 사진(HEIC 형식이면 API가 거절), 음성 녹음 저장, 최소 버전을 잠시 높여 업데이트 화면. 웹: 소셜 로그인·취소·비밀번호 재설정 링크·로그아웃·탈퇴 한 번씩.
+- (2차에서 넘어옴) 리허설 때 `snaps.image_path`·`audio_path`가 모두 `회원id/스냅id/(image|audio).확장자` 모양인지 확인(아니면 서명 URL 50개 묶음이 통째로 거절됨).
 - 구글·애플 콘솔에 `/v1/auth/oauth/{google,apple}/callback` 등록(대표와 함께).
 - WAS 역할 IAM에 media 버킷 `s3:ListBucket` 포함(정리 작업·탈퇴용), nginx가 `X-Forwarded-For` 덮어쓰기, 데이터 경로 속도 제한은 nginx.
 - 이관 리허설: Supabase Storage 목록 응답 모양, `.emptyFolderPlaceholder` 유무, 원본 역할의 RLS 우회 권한, 대상 관리자 계정의 `session_replication_role` 권한, 파일 없는 스냅 수.
