@@ -88,7 +88,7 @@
 | 1-10 ✅ 11-27 | 구글 클라우드 콘솔 [대표] | 기존 OAuth 클라이언트에 리디렉트 `https://api.mindsnap.ylia.io/v1/auth/oauth/google/callback` 추가. 클라이언트 비밀은 대표가 SSM에 직접 입력 | 웹·앱에서 로그인 시험(2번) | 리디렉트 삭제 |
 | 1-11 ✅ 11-27 | 애플 개발자 콘솔 [대표] | Services ID의 Return URL에 `…/oauth/apple/callback` 추가. Sign in with Apple 키(.p8) 새로 만들기 → 대표가 SSM에 직접 입력. 키 ID·팀 ID(`498UXB6927`)는 api.env | 로그인 시험 | Return URL 삭제, 키 폐기 |
 | 1-12 ✅ 11-27 | 애플 개인 메일 릴레이 [대표] | `ylia.io`(또는 `no-reply@ylia.io`)를 발신 도메인으로 등록 — 가리기 메일 회원(애플 3명)에게 안내 메일이 가게 | 등록 상태 | 등록 삭제 |
-| 1-13 | Google NL [대표] | 새 API 키 발급(Natural Language API만 허용) → SSM 직접 입력. 옛 키는 전환 뒤 폐기(옛 Supabase가 전환일까지 쓰므로) | 감정 분석 1건 처리 | 키 삭제 |
+| 1-13 ✅ 11-27 | Google NL [대표] | 새 API 키 발급(Natural Language API만 허용) → SSM 직접 입력. 옛 키는 전환 뒤 폐기(옛 Supabase가 전환일까지 쓰므로) | 감정 분석 1건 처리 | 키 삭제 |
 
 - 묶음 만들 때 주의(11-27 실제로 겪음): Mac에서 `tar`로 묶을 때는 `COPYFILE_DISABLE=1 tar czf …`로 `._*` 파일을 빼고, 풀고 나서 `find . -name '._*'`가 0인지 본다. 코드도 이제 `NN-이름.sql` 파일만 읽는다(`schemaFiles`).
 - 내부 인증서는 2029-11-26 만료 — 그 전에 새로 만들어 WEB nginx 고정 인증서와 함께 바꾸고 API·nginx 재시작.
@@ -270,3 +270,7 @@ SSM 이름(설계 README 예시를 그대로 씀):
 | 11-27 14:1x | Route53 `ylia.io` | 변경(1-12, 대표 승인) | 변경 `C088928111C9MBKH6VWL3` INSYNC. ① `ylia.io` TXT에 `v=spf1 include:_spf.google.com include:amazonses.com ~all` 추가(구글 사이트 인증 값 유지) ② `ses.ylia.io` MX `10 feedback-smtp.ap-northeast-2.amazonses.com` ③ `ses.ylia.io` TXT `v=spf1 include:amazonses.com ~all`. 8.8.8.8·1.1.1.1 확인, 구글 MX 그대로. 되돌리기: ① 줄 삭제, ②③ 삭제 |
 | 11-27 14:1x | SES `ylia.io` | 변경(1-12) | 같은 MAIL FROM 값(`ses.ylia.io`, 실패 시 기본값)을 다시 넣어 재검사 요청 → MailFromDomainStatus FAILED → SUCCESS |
 | 11-27 14:1x | 애플 개발자 콘솔 | 확인(1-12) | `no-reply@ylia.io` 상태 SPF ✓(초록). 가리기 메일 회원에게 실제 도착은 리허설·전환 후 비밀번호 재설정 메일로 확인 |
+| 11-27 14:2x | 구글 클라우드 콘솔 `mindsnap`(대표) | 생성(1-13) | API 키 `mindsnap-api-nl`: API 제한 Cloud Natural Language API만, 애플리케이션 제한 IP `13.124.57.135`(WAS 탄력적 IP `eipalloc-0801caa329c8b22ce` — 나가는 주소 확인). 옛 키 `mindsnap-nl-api`는 전환 뒤 폐기(옛 Supabase가 사용 중) |
+| 11-27 14:2x | SSM `/mindsnap/api/google-nl-key` | 생성(대표) | 대표가 SecureString으로 직접 입력(Claude는 이름·유형만 채움). 확인: 39자, `AIza` 시작, 공백 없음 — 값 출력 없음 |
+| 11-27 14:2x | WAS `api.env`·`mindsnap-api` | 변경(1-13) | 백업 `api.env.bak-20261127-nl` 후 `MINDSNAP_GOOGLE_NL_KEY_PARAM` 추가, 재시작 active·경고/오류 0. WAS(mindsnap 계정, SSM 경유)에서 analyzeSentiment 시험 → 200, 점수 0.9. Mac에서 같은 키 → 403(IP 제한 동작). 앱 기록 → 감정 분석 작업 전체 흐름은 리허설에서 |
+| 11-27 14:2x | 참고 | 조회 | 서버 릴리스는 `current/` 바로 아래가 api 루트(`current/api` 아님) — systemd·명령어 경로 주의 |
