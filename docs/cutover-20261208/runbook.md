@@ -8,7 +8,7 @@
 - ① 방침 시행일·개정일 2026-12-08: 이미 브랜치에 들어 있음(1c62b3d). 당일 화면에서 날짜만 확인한다.
 - ③ SQL: `03-supabase-readonly.sql`·`03-supabase-readonly-rollback.sql`. 이 컴퓨터의 시험용 DB(가짜 Supabase 표 8개)에서 시험: 쓰기 차단(42501), 읽기 됨, 되돌린 뒤 권한이 처음과 같음.
 - ⑥ 병합 시험: `feat/app-cutover` + `origin/main`(공지 띠 84d6478)은 충돌 없이 합쳐짐. 합친 코드로 타입 검사 0건, Supabase 환경변수 없이 `next build` 성공. 병합 뒤에도 공지 띠는 그대로 남는다.
-- ⑨ 2차 메일 문안 `mail-2-draft.txt`(대표 승인 필요). 발송 도구 `send-notice.mjs`(1차 11/30에 쓴 것과 같고, 읽는 SSM 이름만 바뀜).
+- ⑨ 2차 메일 문안 `mail-2-approved.txt`(2026-12-01 대표 확정 「이대로 확정」). 발송 도구 `send-notice.mjs`(1차 11/30에 쓴 것과 같고, 읽는 SSM 이름만 바뀜).
 
 ## 전날(12/7) 확인 — 읽기만, 대표 승인 후
 
