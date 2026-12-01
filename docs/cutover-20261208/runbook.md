@@ -1,0 +1,83 @@
+# 12/8(화) 전환 당일 체크리스트
+
+계획 문서 §5의 ①~⑩을 실제로 실행하는 순서로 적었다. **모든 단계는 대표 승인 후 실행**한다. 확인이 실패하면 맨 아래 "되돌리기"로 간다.
+낮 시간에 한다(ylia-pg-01 유지보수 금 02:03~02:33·백업 03:38~04:08과 겹치지 않음). 예상 소요는 확인 포함 1~2시간(추정).
+
+## 12/1에 미리 끝낸 것
+
+- ① 방침 시행일·개정일 2026-12-08: 이미 브랜치에 들어 있음(1c62b3d). 당일 화면에서 날짜만 확인한다.
+- ③ SQL: `03-supabase-readonly.sql`·`03-supabase-readonly-rollback.sql`. 이 컴퓨터의 시험용 DB(가짜 Supabase 표 8개)에서 시험: 쓰기 차단(42501), 읽기 됨, 되돌린 뒤 권한이 처음과 같음.
+- ⑥ 병합 시험: `feat/app-cutover` + `origin/main`(공지 띠 84d6478)은 충돌 없이 합쳐짐. 합친 코드로 타입 검사 0건, Supabase 환경변수 없이 `next build` 성공. 병합 뒤에도 공지 띠는 그대로 남는다.
+- ⑨ 2차 메일 문안 `mail-2-draft.txt`(대표 승인 필요). 발송 도구 `send-notice.mjs`(1차 11/30에 쓴 것과 같고, 읽는 SSM 이름만 바뀜).
+
+## 전날(12/7) 확인 — 읽기만, 대표 승인 후
+
+- [ ] 두 스토어 상태: iOS "개발자 출시 대기 중", Play "변경사항이 게시 준비됨"(대표 화면)
+- [ ] WAS(`ssh ylia-was`) 읽기만: `mindsnap-api` active, `~/mindsnap-ops/master.json`·`run-migrate.mjs`가 남아 있는지(0600), `free -m`
+- [ ] 운영 DB `mindsnap`의 지금 회원 수(심사 계정·심사원 로그인만 있어야 함)
+- [ ] S3 `ylia-mindsnap-media` 객체 수(심사원이 올린 사진만 있어야 함)
+
+## 당일 순서
+
+### 0. 시작 준비 [대표]
+- [ ] 대표가 SSM(서울)에 SecureString 2개를 직접 넣는다. **값은 채팅에 붙이지 않는다.**
+  - `/mindsnap/cutover/supabase-db-url`: Supabase 세션 풀러 주소(5432). 비밀번호는 영문·숫자만 쓴다(주소가 깨지지 않게). 필요하면 대표가 DB 비밀번호를 새로 바꾼 뒤 넣는다.
+  - `/mindsnap/cutover/supabase-secret-key`: Supabase secret(서비스) 키. ④의 사진 복사에 쓴다.
+- [ ] Claude는 값을 출력하지 않고 WAS `~/mindsnap-ops/rehearsal.env`(0600)를 11/27과 같은 형식으로 다시 만든다.
+- [ ] (선택, 대표) Supabase 대시보드 → Authentication → Sign In / Providers에서 "Allow new users to sign up" 끄기. 켜 두면 ④ 뒤에 옛 앱으로 새로 가입한 사람은 새 서버로 옮겨지지 않는다.
+
+### ① 방침 날짜 확인
+- [ ] 브랜치 `app/privacy-policy/page.tsx`의 시행일·최종 개정일이 2026-12-08인지 확인. 이미 반영돼 있어 새 커밋은 필요 없다.
+
+### ② 운영 DB 비우고 다시 만들기 (WAS)
+- [ ] `sudo systemctl stop mindsnap-api`: 접속을 끊는다. 이때부터 새 앱·심사용 로그인이 잠시 안 된다.
+- [ ] `master.json` 관리자로 `drop database mindsnap` → `create database mindsnap` → `db:bootstrap`(앱 역할 비밀번호는 기존 `app-db-mindsnap.url` 값 재사용 — SSM DB 주소를 바꾸지 않기 위해) → `db:migrate`
+- [ ] 확인: public 표 8개, 회원 0명, `mindsnap_app`으로 로그인됨
+- [ ] S3 `ylia-mindsnap-media` 비우기(심사원 사진). 확인: 객체 0개
+
+### ③ Supabase 읽기 전용
+- [ ] Mac에서 SSM 주소로 접속해 `03-supabase-readonly.sql` 실행(값 출력 없음). [A] 결과는 `scratchpad`에 저장한다.
+- [ ] 확인: [C] 0줄. 옛 웹(mindsnap.ylia.io, 아직 옛 코드)에서 대표 계정으로 기록 저장 → 오류가 나야 정상, 지난 기록은 보여야 정상.
+
+### ④ 최종 이관 (WAS)
+- [ ] `~/mindsnap-ops/run-migrate.mjs mindsnap`(`--media` 포함, 11/27 리허설과 같은 방식)
+- [ ] 확인: 회원·로그인 정보 건수, 표 8개 건수·체크섬 일치, 파일 개수·바이트 원본=S3, 경로 모양 위반 0
+- [ ] `sudo systemctl start mindsnap-api` → active, `/healthz` 200, 경고·오류 로그 0줄
+
+### ⑤ 심사 계정 다시 만들기 [대표 입력]
+- [ ] 대표가 **맥 기본 "터미널" 앱**에서 `ssh ylia-was` 후 `account:create-email -- --email appreview@ylia.io` 실행. 비밀번호는 콘솔에 적어 둔 것과 같게, 영문·숫자·기호만 쓴다.
+- [ ] 확인: 새 앱 또는 웹에서 심사 계정 로그인 성공
+
+### ⑥ 새 웹 배포 [대표 승인 후 push]
+- [ ] `feat/app-cutover`를 main에 병합하고 push. Amplify(`d1ku9g5mbrm17n`)가 자동으로 배포한다.
+- [ ] Amplify 환경변수 `NEXT_PUBLIC_SUPABASE_URL`·`NEXT_PUBLIC_SUPABASE_ANON_KEY` 삭제. 삭제는 빌드 전에 해도 되고, 지운 뒤 한 번 더 배포해도 된다.
+- [ ] 확인: Amplify job SUCCEED, `/`·`/login`·`/privacy-policy` 200, 방침 화면 날짜 2026-12-08
+
+### ⑦ 웹 확인 (대표 계정)
+- [ ] 구글 로그인, 애플 로그인, 로그인 취소, 비밀번호 재설정 메일, 로그아웃
+- [ ] 이관된 지난 기록·사진이 보이는지, 기록 1건 저장, 감정 분석 결과
+
+### ⑧ 스토어 출시 [대표]
+- [ ] App Store Connect → iOS 1.2 → 「이 버전 출시」
+- [ ] Play Console → 게시 개요 → 「변경사항 2개 게시」
+- [ ] 확인: 스토어에 1.2가 보임. 몇 시간 걸릴 수 있다.
+
+### ⑨ 2차 안내 메일 [대표 승인 후]
+- [ ] 스토어에 1.2가 보이는 것을 확인한 뒤 보낸다(같은 날 저녁도 괜찮음).
+- [ ] `node docs/cutover-20261208/send-notice.mjs <문안>`으로 건수만 먼저 본다(11명 예상) → 대표가 「보내 주세요」 하면 `--send`.
+- [ ] 끝나면 SSM `/mindsnap/cutover/*` 2개 삭제, WAS `rehearsal.env`·`master.json` 삭제(계획 §1 "전환일 작업이 끝나면 삭제").
+
+### ⑩ 기록
+- [ ] 계획 문서 운영자 접근 기록과 ylia-ops 변경 기록에 적는다(ylia-ops commit/push는 대표 승인 후).
+- [ ] (나중에 정할 것) 웹 공지 띠를 언제 내릴지. 추천: 전환 2주 뒤.
+
+## 되돌리기 (설계 §13)
+
+같은 날 확인이 실패하고 **스토어 출시(⑧) 전**이라면:
+
+1. Amplify를 병합 전 배포로 되돌린다(직전 job 재배포, 또는 병합 커밋 revert 후 push). 지운 Supabase 환경변수 2개는 다시 넣는다(대표).
+2. Supabase에서 `03-supabase-readonly-rollback.sql`을 실행해 쓰기 권한을 되돌린다. 확인: 결과가 ③ [A]와 같은지.
+3. 스토어 출시를 보류한다(버튼을 누르지 않음).
+4. 전환 뒤 새 API에 쓰인 기록만 손으로 확인한다(회원 11명 규모).
+
+새 앱 출시(⑧) 뒤에는 되돌리지 않고 새 환경에서 고친다.
