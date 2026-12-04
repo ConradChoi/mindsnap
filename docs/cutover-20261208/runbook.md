@@ -34,7 +34,9 @@
 - ⑥: main push `84d6478..51dd7c4`, Amplify job 44 SUCCEED, `/`·`/login`·`/privacy-policy` 200, 방침 "2026년 12월 4일", 배포 JS에 api.mindsnap 있음·supabase.co 없음. Amplify 앱 환경변수는 CLI가 빈 값으로 못 비워 `MINDSNAP_SUPABASE_REMOVED=20261204` 하나로 교체(Supabase 2개 삭제).
 - ⑦: 대표 확인 — 구글 로그인·지난 기록·사진·새 기록 저장 정상, 심사 계정 로그인 정상. API 1시간 경고·5xx 0.
 - ⑧: 대표가 두 스토어 출시 누름. Play 1.2 즉시 보임, App Store 반영 대기.
-- ⑨: 2차 메일(`mail-2-draft-20261204.txt`) 건수 11명(애플 가리기 2) 확인. App Store 1.2 보이면 발송(대표 결정). 12/7 전날 확인 예약은 취소.
+- ⑧ 뒤: App Store 1.2 12:30 확인(iTunes lookup).
+- ⑨: 2차 메일(`mail-2-draft-20261204.txt`) 대표 승인 「보내 주세요」 — 11명 개별 발송, 성공 11·실패 0. 이어 SSM `/mindsnap/cutover/*` 2개 삭제(남은 0), WAS `rehearsal.env`·`master.json`·`create-db-reuse.mjs` 삭제. 12/7 전날 확인 예약 취소.
+- 남은 일: 메모리 2주 관찰, 옛 Google NL 키 폐기(대표), 출시 1주 뒤(12/11 무렵) Supabase 프로젝트 삭제(대표), 공지 띠 내리기(추천 12/18 무렵).
 
 ## 당일 순서
 
