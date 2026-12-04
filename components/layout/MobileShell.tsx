@@ -181,7 +181,7 @@ const MobileShell: React.FC<MobileShellProps> = ({ children }) => {
   if (!user && isPublicPath(pathname)) {
     return (
       <div className="h-dvh bg-background flex flex-col pt-safe-top overflow-hidden">
-        <div className="flex-1 min-h-0 overflow-y-auto container px-4 py-6 pb-safe-bottom">
+        <div className="flex-1 min-h-0 overflow-y-auto w-full max-w-2xl mx-auto px-4 py-6 pb-safe-bottom">
           {children}
         </div>
       </div>
@@ -218,7 +218,7 @@ const MobileShell: React.FC<MobileShellProps> = ({ children }) => {
           0.75rem 띄워서 떠 있으므로(.bottom-nav-floating), 그 간격도 함께 더해야
           탭바 바로 아래 틈만큼 콘텐츠가 가려지지 않는다(작은 화면/콘텐츠가 꽉 찬 화면에서
           마지막 메뉴가 살짝 가려지던 문제 — iPhone 7 홈 화면에서 재현됨). */}
-      <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto container px-4 py-6 pb-[calc(4.5rem+0.75rem+env(safe-area-inset-bottom))]">
+      <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto w-full max-w-2xl mx-auto px-4 py-6 pb-[calc(4.5rem+0.75rem+env(safe-area-inset-bottom))]">
         {children}
       </main>
 
@@ -229,7 +229,7 @@ const MobileShell: React.FC<MobileShellProps> = ({ children }) => {
           먼저 숨겨버려서 그 두 조건이 동시에 일어나는 상황 자체를 만들지 않는다. */}
       <nav
         className={cn(
-          'fixed left-4 right-4 bottom-nav-floating z-40',
+          'fixed left-4 right-4 bottom-nav-floating z-40 mx-auto max-w-[40rem]',
           'bg-background border rounded-2xl shadow-lg',
           'transition-transform duration-200 ease-out',
           navVisible ? 'translate-y-0' : 'translate-y-[calc(100%+1rem)]'
