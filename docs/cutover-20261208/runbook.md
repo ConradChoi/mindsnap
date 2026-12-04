@@ -17,6 +17,11 @@
 - [ ] 운영 DB `mindsnap`의 지금 회원 수(심사 계정·심사원 로그인만 있어야 함)
 - [ ] S3 `ylia-mindsnap-media` 객체 수(심사원이 올린 사진만 있어야 함)
 
+### 12/4 미리 확인 결과 (대표 요청)
+- WAS `mindsnap-api` active, `/healthz` 200, 파일 남아 있음(0600), 여유 메모리 약 620MB
+- 운영 DB: 회원 2(email 1·google 1), profiles 2, snaps 1, public 표 8 / S3 객체 1(75KB)
+- 발견: `master.json`(11/27)이 12/2 자동 교체된 관리자 비밀번호와 달라 접속 실패. 교체 중 Claude 실수로 비밀번호가 대화에 1회 출력 → 대표 승인 후 즉시 `rotate-secret`(새 버전 AWSCURRENT 확인), 새 값을 출력 없이 `master.json`에 넣고 접속 확인. 다음 자동 교체는 12/11 무렵(추정)이라 12/8 아침에도 다시 받는다(0단계).
+
 ## 당일 순서
 
 ### 0. 시작 준비 [대표]
@@ -24,6 +29,7 @@
   - `/mindsnap/cutover/supabase-db-url`: Supabase 세션 풀러 주소(5432). 비밀번호는 영문·숫자만 쓴다(주소가 깨지지 않게). 필요하면 대표가 DB 비밀번호를 새로 바꾼 뒤 넣는다.
   - `/mindsnap/cutover/supabase-secret-key`: Supabase secret(서비스) 키. ④의 사진 복사에 쓴다.
 - [ ] Claude는 값을 출력하지 않고 WAS `~/mindsnap-ops/rehearsal.env`(0600)를 11/27과 같은 형식으로 다시 만든다.
+- [ ] **관리자 비밀번호 파일 새로 받기.** ylia-pg-01 관리자 비밀번호는 RDS 관리형 비밀(Secrets Manager)이라 7일마다 자동으로 바뀐다(12/4 확인). Mac에서 `get-secret-value --version-stage AWSCURRENT`를 ssh로 흘려 WAS `master.json`(0600)에 쓴다. 검증은 `JSON.parse`를 try/catch로 감싸 성공·실패만 출력한다(`require`로 읽으면 오류 메시지에 내용이 찍힌다 — 12/4 사고). 확인: 관리자로 읽기 전용 접속 성공.
 - [ ] (선택, 대표) Supabase 대시보드 → Authentication → Sign In / Providers에서 "Allow new users to sign up" 끄기. 켜 두면 ④ 뒤에 옛 앱으로 새로 가입한 사람은 새 서버로 옮겨지지 않는다.
 
 ### ① 방침 날짜 확인

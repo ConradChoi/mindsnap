@@ -227,6 +227,7 @@ SSM 이름(설계 README 예시를 그대로 씀):
 ---
 
 - 12/1 전환 준비(대표 요청 「1~4번 미리 준비」, 로컬만 — 운영 변경 없음): 폴더 `docs/cutover-20261208/`. ① 방침 날짜는 이미 반영(1c62b3d). ③ `03-supabase-readonly.sql`·되돌리기 SQL — 로컬 임시 PG(가짜 Supabase 표 8개)에서 쓰기 차단 42501·읽기 됨·되돌린 뒤 권한 동일 확인. ⑥ `origin/main`(84d6478) 병합 충돌 없음, 합친 코드 tsc 0건·Supabase 변수 없이 `next build` 성공(임시 작업 폴더, 삭제함), 공지 띠는 병합 뒤에도 남음. ⑨ `mail-2-approved.txt`(2026-12-01 대표 확정)·`send-notice.mjs`(SSM 이름 `/mindsnap/cutover/supabase-db-url`). 당일 순서는 `runbook.md`.
+- 12/4 미리 확인(대표 요청 「전날 확인 시작」·「읽기만 확인」·「새로 바꿔 주세요」): WAS·`/healthz` 200·파일·메모리 정상, 운영 DB 회원 2·snaps 1·표 8, S3 객체 1. ylia-pg-01 관리자 비밀번호는 RDS 관리형 비밀로 7일 자동 교체 → WAS `master.json`(11/27)이 맞지 않음. 교체 중 Claude 실수로 비밀번호 1회 대화 출력 → 즉시 `rotate-secret`, 새 값 출력 없이 `master.json` 교체·읽기 접속 확인. runbook 0단계에 "당일 아침 관리자 비밀번호 다시 받기" 추가.
 
 ## 5. 전환일 (낮 시간, ylia-pg-01 유지보수 금 02:03~02:33·백업 03:38~04:08 피함)
 
