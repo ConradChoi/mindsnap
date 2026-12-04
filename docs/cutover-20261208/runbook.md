@@ -23,6 +23,19 @@
 - 스토어(대표 화면): iOS 1.2 "개발자 출시 대기 중"(1.1 배포 준비됨), Play "변경사항이 게시 준비됨"(프로덕션 3(1.2) 전체 출시 + 판매자 상태). 둘 다 정상
 - 발견: `master.json`(11/27)이 12/2 자동 교체된 관리자 비밀번호와 달라 접속 실패. 교체 중 Claude 실수로 비밀번호가 대화에 1회 출력 → 대표 승인 후 즉시 `rotate-secret`(새 버전 AWSCURRENT 확인), 새 값을 출력 없이 `master.json`에 넣고 접속 확인. 다음 자동 교체는 12/11 무렵(추정)이라 12/8 아침에도 다시 받는다(0단계).
 
+## 실제 전환: 2026-12-04(금)로 앞당겨 실행 (대표 결정 「오늘 한 번에 다 하는 것으로」)
+
+- 대표 결정: 방침 시행일 12/4로 변경, 공지 띠 "서버 이전을 마쳤습니다"(닫힘 키 새로), `feat/app-cutover` 오늘 병합. 7일 안내 기간은 채우지 못함(대표 인지).
+- 0: 대표가 `put-cutover-secrets.sh`로 SSM 2개 입력(10:52). WAS `rehearsal.env` 재작성, Supabase 읽기 접속 회원 11.
+- ②: `mindsnap-api` 정지 → `drop database mindsnap with (force)` → `create-db-reuse.mjs`(앱 역할 비밀번호 재사용) → 표 8·회원 0, `mindsnap_app` 로그인 됨. S3 비움(0).
+- ③: Mac에서 `03-supabase-readonly.sql` — [C] 0줄. [A]는 scratchpad `readonly-run.txt`.
+- ④: `run-migrate.mjs mindsnap` — 회원·identities 11, 표 8개 건수·체크섬 일치, 사진 6개 18,470,879바이트 원본=S3. API 시작, `/healthz` 200, 경고 0.
+- ⑤: 대표 계정 생성 1~4회 실패 — 원인: 안내한 명령이 ubuntu로 실행돼 `/app/mindsnap/shared/rds-ca.pem`(root:mindsnap 0640) 읽기 EACCES. `sudo … setpriv --reuid=mindsnap …`로 고침. 이어 비밀번호 불일치로 웹 로그인 실패 → 빈 계정 삭제(대표 승인) 후 붙여 넣기로 재생성, 웹 로그인 확인.
+- ⑥: main push `84d6478..51dd7c4`, Amplify job 44 SUCCEED, `/`·`/login`·`/privacy-policy` 200, 방침 "2026년 12월 4일", 배포 JS에 api.mindsnap 있음·supabase.co 없음. Amplify 앱 환경변수는 CLI가 빈 값으로 못 비워 `MINDSNAP_SUPABASE_REMOVED=20261204` 하나로 교체(Supabase 2개 삭제).
+- ⑦: 대표 확인 — 구글 로그인·지난 기록·사진·새 기록 저장 정상, 심사 계정 로그인 정상. API 1시간 경고·5xx 0.
+- ⑧: 대표가 두 스토어 출시 누름. Play 1.2 즉시 보임, App Store 반영 대기.
+- ⑨: 2차 메일(`mail-2-draft-20261204.txt`) 건수 11명(애플 가리기 2) 확인. App Store 1.2 보이면 발송(대표 결정). 12/7 전날 확인 예약은 취소.
+
 ## 당일 순서
 
 ### 0. 시작 준비 [대표]
