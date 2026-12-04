@@ -21,8 +21,8 @@ const COMPANY = {
 }
 
 // 방침 시행일 / 최종 개정일
-const EFFECTIVE_DATE = '2026년 12월 8일'
-const LAST_UPDATED = '2026년 12월 8일'
+const EFFECTIVE_DATE = '2026년 12월 4일'
+const LAST_UPDATED = '2026년 12월 4일'
 
 // 국외 이전 관련 — AWS 서버 리전(서울)과 Google Cloud 소재국가를 확인해서 채운다.
 // (AWS 콘솔 > 리전, 서비스 서버·데이터베이스·파일 저장소·웹 호스팅은 모두 서울 리전)

@@ -40,8 +40,8 @@ const MobileShell: React.FC<MobileShellProps> = ({ children }) => {
   const [bannerHidden, setBannerHidden] = useState(false)
 
   useEffect(() => {
-    setBannerHidden(localStorage.getItem('mindsnap_banner_hidden_20261208') === 'true')
-    setBannerCollapsed(localStorage.getItem('mindsnap_banner_closed_20261208') === 'true')
+    setBannerHidden(localStorage.getItem('mindsnap_banner_hidden_20261204_done') === 'true')
+    setBannerCollapsed(localStorage.getItem('mindsnap_banner_closed_20261204_done') === 'true')
     setBannerLoaded(true)
   }, [])
 
@@ -91,12 +91,12 @@ const MobileShell: React.FC<MobileShellProps> = ({ children }) => {
 
   // 배너 "닫기" — 풀배너를 접어서 작은 "공지사항 보기" 링크로 바꾼다
   const handleBannerClose = () => {
-    localStorage.setItem('mindsnap_banner_closed_20261208', 'true')
+    localStorage.setItem('mindsnap_banner_closed_20261204_done', 'true')
   }
 
   // "공지사항 보기" 링크의 X — 그 링크마저 완전히 숨긴다
   const handleBannerDismiss = () => {
-    localStorage.setItem('mindsnap_banner_hidden_20261208', 'true')
+    localStorage.setItem('mindsnap_banner_hidden_20261204_done', 'true')
   }
 
   // 로그아웃 처리
@@ -203,8 +203,8 @@ const MobileShell: React.FC<MobileShellProps> = ({ children }) => {
       {/* 상단 배너 영역 */}
       {bannerLoaded && (
         <EventBanner
-          title="📢 12월 8일 개인정보처리방침 변경 및 서버 이전 안내"
-          description="기록은 그대로 옮겨집니다. 12월 8일부터 앱 1.2 이상으로 업데이트해 주세요."
+          title="📢 서버 이전을 마쳤습니다"
+          description="기록은 그대로 옮겨졌습니다. 앱을 1.2 이상으로 업데이트해 주세요. 개인정보처리방침이 12월 4일부터 시행됩니다."
           onClose={handleBannerClose}
           onDismissReopen={handleBannerDismiss}
           initiallyCollapsed={bannerCollapsed}
